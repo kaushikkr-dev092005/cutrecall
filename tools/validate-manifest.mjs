@@ -15,5 +15,5 @@ if (!ok) {
   for (const e of ajv.errors.slice(0, 30)) console.error(` ${e.instancePath} ${e.message} ${JSON.stringify(e.params)}`);
   process.exit(1);
 }
-const modules = Object.entries(manifest.modules).map(([k, v]) => `${k}????????????${v.length}`).join(', ');
+const modules = Object.entries(manifest.modules).map(([k, v]) => `${k} x${v.length}`).join(', ');
 console.log(`manifest.yml passes @forge/manifest ${version} schema: ${modules}; scopes ${manifest.permissions.scopes.join(', ')}`);

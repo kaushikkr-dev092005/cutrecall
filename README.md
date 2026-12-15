@@ -1,0 +1,96 @@
+# CutRecall
+
+CutRecall is an Atlassian Forge app for Jira that answers four questions when a footage restriction changes close to release:
+
+1. Which exact output frames of which deliveries show the restricted source frames, under the policy that applies at each delivery's publication time?
+2. What is the cheapest coordinated fix across shared edits and derived exports?
+3. Which approvals does that change invalidate, including in exports that were cut from other exports?
+4. Does the file being shipped actually contain the fix?
+
+Category: **Apps for Specialized Industries** (film, sports broadcasting, post-production). Codegeist 2026.
+
+> Status: built and tested locally. **Not yet deployed or installed on a Jira site.** See [BUILD_STATUS.md](BUILD_STATUS.md) for what is verified and what is blocked.
+
+## Quick start (local preview, no Atlassian account)
+
+Requires Node 22.18 or later. Node 24 LTS is recommended, because the Forge CLI warns on Node 26.
+
+```sh
+npm ci
+npm run build
+npm run preview --workspace @cutrecall/workbench   # http://localhost:4173
+```
+
+Click **Load sample launch**. The local preview stores data in the browser only and shows every Atlassian integration as disconnected.
+
+## Install in Jira
+
+```sh
+npx forge login                     # Atlassian API token
+npx forge register                  # replaces the placeholder app.id in manifest.yml
+npm run build                       # bundles backend/ into src/index.js and builds the Custom UI
+npx forge deploy -e development
+npx forge install -e development --site <site>.atlassian.net --product jira
+```
+
+Open **Apps → CutRecall**. The issue panel appears in a work item's ••• menu as **CutRecall**. The Rovo agent **CutRecall coordinator** appears in Rovo chat when Rovo is enabled on the site.
+
+### Scopes
+
+| Scope | Why |
+|---|---|
+| `storage:app` | Campaign revisions, idempotency ledger, audit chain, graph snapshots (Forge KVS) |
+| `read:jira-work` | Read work items, projects, create metadata, search for earlier writes |
+| `write:jira-work` | Create the confirmed recall, repair, export and review work items and their links |
+| `read:jira-user` | Resolve assignable users for proposed owners |
+| `read:graph:issue:jira` | Teamwork Graph curated query `jiraWorkItemHierarchy` for work items linked to the campaign |
+
+All Jira and Teamwork Graph calls run as the signed-in user (`asUser`), so results respect that user's permissions.
+
+## What is in the box
+
+| Path | Contents |
+|---|---|
+| `packages/engine` | Pure TypeScript analysis: rational time, OTIO import, exposure tracing, policy, verification, lineage, solver, repair sandbox, evidence. No Forge, DOM or Node APIs. |
+| `backend` | Forge resolvers, KVS storage with optimistic concurrency, idempotent Jira writes, Teamwork Graph reconciliation, Rovo actions |
+| `static/workbench` | React Custom UI for the global page and issue panel, plus labeled sample bundles and JPEG viewing proxies |
+| `tools` | Sample builder, local media helper (FFmpeg), benchmark, offline verifier, fingerprint evaluation, independent project generators (Python + official OTIO) |
+| `kit` | The supplied agent kit, unchanged. `kit/fixtures/expected.json` is read only by tests and `verify:offline`, never by the app. |
+| `fixtures` | Independently authored second project (Harbour Lights) and the teaser, with real lossless renders |
+| `tests`, `e2e` | Contract tests with fakes, independent oracle, Playwright browser tests |
+
+## Commands
+
+```sh
+npm run check              # strict TypeScript (engine, backend, tools, UI)
+npm run test               # engine + integration tests (vitest, fast-check)
+npm run verify:offline     # recompute reference outcomes and compare with independent answers (Node only)
+npm run test:e2e           # Playwright, real Chromium, local preview
+npm run benchmark          # writes docs/measurements/benchmark.json
+npm run validate:manifest  # manifest against the @forge/manifest JSON schema (offline)
+npm run verify:media       # re-decode sample media with FFmpeg and compare frame hashes (optional)
+npm run verify:kit         # the kit's own Python checker
+npx forge lint             # needs forge login
+```
+
+## Supported media semantics
+
+- Zero-based integer frames, half-open intervals internally; inclusive labels in the UI.
+- Rates are exact rationals (23.976 is 24000/1001). Unknown fractional rates are rejected.
+- OTIO Timeline, Stack, Track, Clip (1 and 2), Gap, Transition, ExternalReference, MissingReference, GeneratorReference. Nested stacks, track trims, non-zero source origins, disabled items.
+- Time effects: forward, reverse 1×, freeze, constant positive retime (`floor(s0 + i·r)`). Any other time effect makes the clip **uncertain**, which forces review.
+- Transitions: blended frames are flagged uncertain. Lower video layers under another clip are flagged **occluded**. Neither is ever reported clean.
+- Identity: explicit metadata, SHA-256 match against registered assets or render manifests, or a user-confirmed mapping. Filenames are never an identity. Unresolved media produces **Review required**.
+- Re-imported renders follow `cutrecall.provenance/1` manifests through any number of generations.
+
+## Limitations
+
+- Pixel-level verification needs a locally generated media report (FFmpeg on the operator's machine). Inside Forge, a render is verified by hash binding to its manifest, labeled as such.
+- Perceptual search survives lossy re-encoding but not a 10% crop in the measured test set. It supports review; a negative search does not prove absence.
+- The live Jira, Teamwork Graph and Rovo paths are implemented against current documentation and contract-tested with fakes, but have not run on a real site yet.
+- Confluence policy evidence is not implemented. Policies are structured records with a source reference.
+- Holds are advisory. CutRecall never publishes, deletes, mutes or takes down content.
+
+## Docs
+
+[Judge walkthrough](docs/JUDGE.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)

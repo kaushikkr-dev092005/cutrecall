@@ -117,6 +117,7 @@ function Workbench({ siteUrl }: { siteUrl?: string }) {
         <span><strong>{c.label.replace(/^Sample · /, '')}</strong> <span className="muted small">rev {s.saved?.revision ?? '—'}</span></span>
         {backend.kind === 'local' && <span className="badge" title="Atlassian integrations are disconnected">Local preview</span>}
         <span className="grow" />
+        {sample && <button className="btn subtle" onClick={() => s.loadSampleFile(sample.file)} data-testid="reload-sample" title="Reloads the local sample. Never deletes Jira work.">Reload sample</button>}
         <select aria-label="Switch sample" value={sample?.file ?? ''} onChange={(e) => e.target.value && s.loadSampleFile(e.target.value)}>
           {SAMPLES.map((x) => <option key={x.file} value={x.file}>{x.title}</option>)}
         </select>
