@@ -3,7 +3,7 @@
   {
    "id": "ferry_a",
    "revision": 1,
-   "label": "Cam A \u00c2\u00b7 harbour ferry",
+   "label": "Cam A \u00b7 harbour ferry",
    "path": "media/ferry_a.mp4",
    "frames": 480,
    "rate": [
@@ -14,7 +14,7 @@
   {
    "id": "ferry_alt",
    "revision": 1,
-   "label": "Cam A alt \u00c2\u00b7 clean take",
+   "label": "Cam A alt \u00b7 clean take",
    "path": "media/ferry_alt.mp4",
    "frames": 480,
    "rate": [
@@ -25,7 +25,7 @@
   {
    "id": "interview_b",
    "revision": 1,
-   "label": "Cam B \u00c2\u00b7 interview",
+   "label": "Cam B \u00b7 interview",
    "path": "media/interview_b.mp4",
    "frames": 360,
    "rate": [
@@ -167,7 +167,7 @@
  ],
  "bundle": {
   "id": "sample-harbour-lights",
-  "label": "Sample \u00c2\u00b7 Harbour Lights documentary",
+  "label": "Sample \u00b7 Harbour Lights documentary",
   "synthetic": true,
   "provenance": "Synthetic media authored and rendered by tools/make_documentary.py with the official OpenTimelineIO library. Independent of the racing kit and of the CutRecall engine. People are fictional.",
   "zone": "Europe/London",
@@ -222,7 +222,7 @@
     "region": "GB",
     "outlet": "youtube",
     "editor": {
-     "name": "In\u00c3\u00aas Duarte",
+     "name": "In\u00eas Duarte",
      "role": "Social editor"
     },
     "owner": {
@@ -243,7 +243,7 @@
     "region": "GB",
     "outlet": "web",
     "editor": {
-     "name": "In\u00c3\u00aas Duarte",
+     "name": "In\u00eas Duarte",
      "role": "Social editor"
     },
     "owner": {
@@ -264,7 +264,7 @@
     "region": "GB",
     "outlet": "instagram",
     "editor": {
-     "name": "In\u00c3\u00aas Duarte",
+     "name": "In\u00eas Duarte",
      "role": "Social editor"
     },
     "owner": {
@@ -333,7 +333,7 @@
      "start": 300,
      "end": 324
     },
-    "reason": "A bystander visible in Cam A frames 300\u00e2\u20ac\u201c323 withdrew consent. The documentary was re-cut; every derived export must be checked (sample policy).",
+    "reason": "A bystander visible in Cam A frames 300\u2013323 withdrew consent. The documentary was re-cut; every derived export must be checked (sample policy).",
     "authority": "Clearances (fictional)",
     "evidence": {
      "kind": "sample",

@@ -58,6 +58,7 @@ const relevant = (p: Placement, r: Restriction): boolean =>
  */
 export class ExposureCache {
   readonly hits = new Map<string, Hit[]>();
+  readonly restrictionDigests = new WeakMap<Restriction, string>();
   stats = { hits: 0, misses: 0 };
 }
 
@@ -67,7 +68,9 @@ export function traceEdit(ix: CampaignIndex, r: Restriction, k: string, cache?: 
   if (done) return done;
   const e = ix.edit(k);
   if (!e || active.has(k)) return [];
-  const cacheKey = cache ? `${ix.deepDigest(k)}|${digestOf(r)}` : '';
+  let rd = cache?.restrictionDigests.get(r);
+  if (cache && !rd) cache.restrictionDigests.set(r, (rd = digestOf(r)));
+  const cacheKey = cache ? `${ix.deepDigest(k)}|${rd}` : '';
   if (cache) {
     const c = cache.hits.get(cacheKey);
     if (c) {

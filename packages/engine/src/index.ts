@@ -17,3 +17,4 @@ export * from './sample.ts';
 export * from './coordination.ts';
 export * from './evidence.ts';
 export * from './timecode.ts';
+export * from './fingerprint.ts';

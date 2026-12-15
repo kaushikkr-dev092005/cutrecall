@@ -3,7 +3,7 @@ import { analyzeCampaign, loadSample, campaignDigest, type Campaign, type Campai
 import { backend, type Out } from './backend.ts';
 
 export const SAMPLES = [
-  { file: 'racing', id: 'sample-livery-reveal', title: 'Race-car livery reveal', blurb: 'Four releases use Camera 07. An embargo covers frames 240â€“251 until 18:00 IST.' },
+  { file: 'racing', id: 'sample-livery-reveal', title: 'Race-car livery reveal', blurb: 'Four releases use Camera 07. An embargo covers frames 240–251 until 18:00 IST.' },
   { file: 'documentary', id: 'sample-harbour-lights', title: 'Harbour Lights documentary', blurb: 'An independent project at 23.976 fps whose rendered exports are re-cut into five campaigns.' },
 ] as const;
 

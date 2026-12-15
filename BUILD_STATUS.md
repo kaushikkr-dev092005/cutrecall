@@ -1,0 +1,51 @@
+# BUILD_STATUS
+
+Updated 2026-12-15 (IST). Keep this short: checkpoint, last passing commands, blockers, next step.
+
+## Current checkpoint
+
+Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing has been deployed to Atlassian yet**, because the Forge CLI is not logged in on this machine.
+
+| Area | State |
+|---|---|
+| Kit verification | Passed, including OTIO 0.18.1 reader and 960 decoded frames |
+| Engine (frame mapping, policy, verification, solver, lineage) | Done, tested |
+| Independent second project (Harbour Lights, 24000/1001, real renders across 3 generations) | Done, tested against decoded-pixel labels |
+| Generational Recall | Done, tested |
+| Forge backend (KVS storage, Jira writes with idempotency ledger, Teamwork Graph curated query, Rovo actions) | Done; contract-tested with fakes only |
+| Custom UI workbench and issue panel | Done; browser-tested in local preview |
+| `forge lint` / deploy / install | **Blocked: not logged in** |
+| Live Jira, Teamwork Graph and Rovo | **Unverified** |
+
+## Last passing commands
+
+```
+python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames
+npx tsc -p tsconfig.json                    # 0 errors
+npm run test                                # engine + integration (vitest)
+npm run build                               # backend bundle + Custom UI
+npx playwright test                         # e2e in local preview
+node tools/benchmark.mts                    # writes docs/measurements/benchmark.json
+```
+
+See docs/EVIDENCE.md for the exact counts from the latest run.
+
+## Blockers needing the owner
+
+1. **Forge login.** Run `npx forge login` (or set `FORGE_EMAIL` and `FORGE_API_TOKEN` from https://id.atlassian.com/manage-profile/security/api-tokens).
+2. **App registration.** Run `npx forge register` in the repo root. It replaces the placeholder `app.id` in manifest.yml. Commit that change.
+3. **A Jira Cloud test site** where you are an admin, with Rovo enabled for the Rovo agent. A free developer site from https://go.atlassian.com/cloud-dev works.
+4. **Sharing for judges.** After a production deploy, enable sharing in the developer console and generate the installation link. This needs your explicit approval because it changes distribution.
+
+## Next executable step
+
+```
+npx forge login
+npx forge register
+npm run build
+npx forge lint
+npx forge deploy -e development
+npx forge install -e development --site <your-site>.atlassian.net --product jira
+```
+
+Then: open Apps → CutRecall → Load sample launch, run **Jira & Teamwork Graph → Run live check**, and record the result in docs/EVIDENCE.md.

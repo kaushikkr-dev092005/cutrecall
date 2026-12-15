@@ -61,7 +61,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "2825dc09757e3b398f66bef1e8b8fa90c021c1caad1752c4b2f0a28318f674c3"
+                                    "sha256": "fe8e56b1a26d8f11682cb196748710a9338d3bed39bc83f1d0a8bbfc733d11b3"
                                 },
                                 "name": "",
                                 "available_range": {
@@ -108,7 +108,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "2825dc09757e3b398f66bef1e8b8fa90c021c1caad1752c4b2f0a28318f674c3"
+                                    "sha256": "fe8e56b1a26d8f11682cb196748710a9338d3bed39bc83f1d0a8bbfc733d11b3"
                                 },
                                 "name": "",
                                 "available_range": {

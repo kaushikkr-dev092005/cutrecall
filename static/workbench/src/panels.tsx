@@ -1,0 +1,708 @@
+import { useMemo, useState } from 'react';
+import {
+  addDelivery,
+  alignSequences,
+  addEdits,
+  approve,
+  attachRender,
+  buildEvidence,
+  describeInstant,
+  editKey,
+  importBundledTimeline,
+  importOtio,
+  inclusiveLabel,
+  linkDelivery,
+  localToInstant,
+  markLinkRemoved,
+  nextRevision,
+  parseInstant,
+  pathSummary,
+  planRepairs,
+  proposeIncident,
+  setDeliveryEdit,
+  setPublishAt,
+  setRegionOutlet,
+  setRestrictionLift,
+  setRestrictionSpan,
+  toIsoInZone,
+  wallTime,
+  type CampaignAnalysis,
+  type ChildRef,
+  type ImportResult,
+  type PlanOptions,
+  type RepairPlan,
+} from '@cutrecall/engine';
+import { backend, download, hashFile, type Integration } from './backend.ts';
+import type { SessionApi } from './state.ts';
+import { StatusLabel, when } from './views.tsx';
+
+type S = SessionApi;
+
+function Err({ msg }: { msg?: string }) {
+  return msg ? <div className="banner hold" role="alert">{msg}</div> : null;
+}
+
+/* ------------------------------------------------------------------ Repair */
+
+export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }: { s: S; a: CampaignAnalysis; onPreview: (on: boolean) => void; previewOn: boolean; plan: RepairPlan; opts: PlanOptions; setOpts: (o: PlanOptions) => void }) {
+  const c = s.working!;
+  const costs = { ...c.costModel, ...opts.costs };
+  const delay = useMemo(() => planRepairs(c, { ...opts, mode: 'allow-rescheduling' }, a), [c, opts, a]);
+  const holds = a.deliveries.filter((d) => d.status === 'hold');
+  const setCost = (k: keyof typeof costs, v: number) => setOpts({ ...opts, costs: { ...opts.costs, [k]: Math.max(0, v) } });
+  const toggle = (list: readonly string[] | undefined, id: string) => (list?.includes(id) ? list.filter((x) => x !== id) : [...(list ?? []), id]);
+  const handoff = () => {
+    const lines = [`CutRecall editor handoff: ${c.label}`, `Plan: ${plan.solve.status} (${plan.solve.method}), edit cost ${plan.solve.cost}`, ''];
+    for (const x of plan.chosen) {
+      lines.push(`## ${x.label}`, x.description, `Covers: ${x.deliveries.join(', ')}`, `Prerequisites: ${x.prerequisites.join('; ') || 'none'}`, `Side effects: ${x.sideEffects.join('; ') || 'none'}`);
+      for (const ch of x.changes) lines.push(`  - ${JSON.stringify(ch)}`);
+      lines.push('');
+    }
+    lines.push('Re-export after editing: ' + plan.reExports.join(', '), '', 'This is a proposed edit list. It is not an export and does not change source media.');
+    download(`cutrecall-handoff-${c.id}.txt`, lines.join('\n'), 'text/plain');
+    download(`cutrecall-handoff-${c.id}.json`, JSON.stringify({ schema: 'cutrecall.handoff/1', plan: { status: plan.solve.status, method: plan.solve.method, cost: plan.solve.cost }, actions: plan.chosen.map((x) => ({ id: x.id, label: x.label, changes: x.changes, deliveries: x.deliveries })), reExports: plan.reExports }, null, 2));
+  };
+  return (
+    <div className="panel" data-testid="repair-panel">
+      <div className="row">
+        <div className="control" role="radiogroup" aria-label="Planning mode">
+          <label><input type="radio" name="mode" checked={(opts.mode ?? 'preserve-launch') === 'preserve-launch'} onChange={() => setOpts({ ...opts, mode: 'preserve-launch' })} /> Preserve launch times</label>
+          <label><input type="radio" name="mode" checked={opts.mode === 'allow-rescheduling'} onChange={() => setOpts({ ...opts, mode: 'allow-rescheduling' })} /> Allow rescheduling</label>
+        </div>
+        <button className={`btn ${previewOn ? 'primary' : ''}`} onClick={() => onPreview(!previewOn)} disabled={!plan.after} data-testid="preview-toggle">{previewOn ? 'Hide preview' : 'Preview after repair'}</button>
+        <button className="btn subtle" onClick={handoff} disabled={!plan.chosen.length}>Download editor handoff</button>
+      </div>
+      {!holds.length && !plan.requirements.length ? (
+        <div className="banner ok" style={{ marginTop: 8 }}>No prohibited occurrences under the current rules. Nothing to repair.</div>
+      ) : (
+        <div className="grid2" style={{ marginTop: 12 }}>
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <div className="small muted">Minimum {(opts.mode ?? 'preserve-launch') === 'preserve-launch' ? 'edit' : 'edit or schedule'} cost</div>
+                <div className="cost" data-testid="plan-cost">{Number.isFinite(plan.solve.cost) ? plan.solve.cost : '—'}</div>
+              </div>
+              <span className={`badge ${plan.solve.status === 'optimal' ? '' : 'preview'}`} data-testid="plan-status">{plan.solve.status === 'optimal' ? 'Proven optimal' : plan.solve.status === 'best-found' ? 'Best found' : 'Infeasible'} · {plan.solve.method}</span>
+            </div>
+            {plan.solve.status === 'infeasible' && <div className="banner hold">No feasible plan covers: {plan.solve.uncovered.length} occurrence(s). Unlock a delivery, allow rescheduling or add an approved alternate.</div>}
+            <ol style={{ paddingLeft: 18 }} data-testid="plan-actions">
+              {plan.chosen.map((x) => (
+                <li key={x.id} style={{ marginBottom: 6 }}>
+                  <strong>{x.label}</strong> <span className="badge">{x.category === 'schedule' ? 'schedule' : 'edit'} · {x.editCost}</span>
+                  <div className="small">{x.description}</div>
+                  {x.sideEffects.length > 0 && <div className="small muted">Side effects: {x.sideEffects.join('; ')}</div>}
+                </li>
+              ))}
+            </ol>
+            <dl className="small" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 8px' }}>
+              <dt className="muted">Fresh exports</dt><dd style={{ margin: 0 }} data-testid="reexports">{plan.reExports.length}: {plan.reExports.map((x) => x.split(':')[1]).join(', ')}</dd>
+              <dt className="muted">Re-approvals</dt><dd style={{ margin: 0 }}>{plan.reviews.length}</dd>
+              <dt className="muted">After plan</dt><dd style={{ margin: 0 }}>{plan.after ? `${plan.after.holds.length} holds · ${plan.after.newViolations.length} new violations · ${plan.after.residual.length} need review` : '—'}</dd>
+              <dt className="muted">Search</dt><dd style={{ margin: 0 }}>{plan.solve.nodes} nodes, {plan.candidates.length} candidates{plan.solve.limits.stoppedEarly ? ', stopped at limit' : ''}</dd>
+            </dl>
+            {plan.runnerUp && <p className="small"><strong>Runner-up:</strong> {plan.runnerUp.why}</p>}
+            <p className="small muted">Cost units are relative editorial effort from the cost model below. They are not money or measured time. A previewed edit is not an export.</p>
+          </div>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Edit versus delay</h3>
+            <table className="small">
+              <thead><tr><th>Delivery</th><th>Hold</th><th>Delay to lift?</th></tr></thead>
+              <tbody>
+                {holds.map((d) => {
+                  const r = delay.candidates.find((x) => x.id === `reschedule:${d.delivery.id}`);
+                  return (
+                    <tr key={d.delivery.id}>
+                      <td>{d.delivery.label}</td>
+                      <td className="tc">{d.affectedSpans.map(inclusiveLabel).join(', ')}</td>
+                      <td>{r ? r.label : d.delivery.latestPublishAt ? 'not within allowed window' : 'fixed publication time'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <h3>Cost model</h3>
+            <div className="row small">
+              {(['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport'] as const).map((k) => (
+                <label key={k} className="row" style={{ gap: 4 }}>
+                  {k}
+                  <input type="number" min={0} step={0.5} value={costs[k]} onChange={(e) => setCost(k, Number(e.target.value))} aria-label={`${k} cost`} />
+                </label>
+              ))}
+            </div>
+            <h3>Lock deliveries</h3>
+            <div className="row small">
+              {c.deliveries.map((d) => (
+                <label key={d.id}><input type="checkbox" checked={!!opts.locked?.includes(d.id)} onChange={() => setOpts({ ...opts, locked: toggle(opts.locked, d.id) })} /> {d.label}</label>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {plan.candidates.length > 0 && (
+        <details style={{ marginTop: 12 }}>
+          <summary>All {plan.candidates.length} candidate repairs</summary>
+          <div className="scroll-x">
+            <table className="small">
+              <thead><tr><th>Use</th><th>Candidate</th><th>Cost</th><th>Covers</th><th>Exports</th></tr></thead>
+              <tbody>
+                {plan.candidates.map((x) => (
+                  <tr key={x.id}>
+                    <td><input type="checkbox" aria-label={`Allow ${x.label}`} checked={!opts.excluded?.includes(x.id)} onChange={() => setOpts({ ...opts, excluded: toggle(opts.excluded, x.id) })} /></td>
+                    <td>{plan.chosen.includes(x) ? '★ ' : ''}{x.label}</td>
+                    <td className="tc">{x.editCost}</td>
+                    <td className="tc">{x.covers.length}</td>
+                    <td>{x.reExports.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Verify */
+
+export function VerifyPanel({ s, a, deliveryId }: { s: S; a: CampaignAnalysis; deliveryId: string }) {
+  const c = s.working!;
+  const d = a.deliveries.find((x) => x.delivery.id === deliveryId);
+  const [reviewer, setReviewer] = useState(d?.delivery.owner?.name ?? 'Reviewer');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!d) return <div className="empty">Select a delivery.</div>;
+  const b = s.bundle;
+  const loadedKeys = new Set(c.edits.map((e) => editKey(e)));
+  const bundled = (b?.timelines ?? []).filter((t) => t.editId === d.delivery.edit.id);
+  const renders = b?.renders ?? [];
+  const importCorrected = (file: string) => {
+    if (!b) return;
+    const res = importBundledTimeline(b, file);
+    if (!res.ok) return setMsg(res.errors.map((e) => `${e.path}: ${e.message}`).join('; '));
+    s.apply((x) => setDeliveryEdit(loadedKeys.has(editKey(res.root)) ? x : addEdits(x, res.edits), d.delivery.id, res.root), `Import ${file} for ${d.delivery.label}`);
+    setMsg('');
+  };
+  const onLocalRender = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    const sha = await hashFile(f);
+    setBusy(false);
+    s.apply((x) => attachRender(x, d.delivery.id, sha, f.name, 'local file', new Date().toISOString()), `Attach ${f.name} to ${d.delivery.label}`);
+  };
+  const v = d.verification;
+  return (
+    <div className="panel grid2" data-testid="verify-panel">
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>{d.delivery.label}: timeline and render</h3>
+        <p className="small">Timeline <strong className="tc">{d.editKey}</strong>{a.index.edit(d.editKey)?.derivedFrom ? ` (derived: ${a.index.edit(d.editKey)!.derivedFrom!.change})` : ''}</p>
+        <div className="row">
+          <label className="small" htmlFor="tl-pick">Timeline</label>
+          <select id="tl-pick" value="" onChange={(e) => e.target.value && importCorrected(e.target.value)} data-testid="timeline-pick">
+            <option value="">Load a timeline revision…</option>
+            {bundled.map((t) => <option key={t.file} value={t.file}>{t.file}{loadedKeys.has(`${t.editId}@${t.revision}`) ? ' (loaded)' : ''}</option>)}
+          </select>
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <label className="small" htmlFor="render-pick">Render</label>
+          <select id="render-pick" value="" onChange={(e) => { const r = renders.find((x) => x.file === e.target.value); if (r) s.apply((x) => attachRender(x, d.delivery.id, r.sha256, r.file, 'sample', new Date().toISOString()), `Attach ${r.file} to ${d.delivery.label}`); }} data-testid="render-pick">
+            <option value="">Attach a sample render…</option>
+            {renders.map((r) => <option key={r.file} value={r.file}>{r.file}</option>)}
+          </select>
+          <label className="btn subtle">
+            Hash a local file…
+            <input type="file" accept="video/*,.mov,.mxf,.mp4" style={{ display: 'none' }} onChange={(e) => onLocalRender(e.target.files?.[0])} />
+          </label>
+          {busy && <span className="small">hashing on this device…</span>}
+        </div>
+        <p className="small muted">Local files are hashed with SHA-256 in your browser. The file is never uploaded.</p>
+        <Err msg={msg} />
+      </div>
+      <div className="card" data-testid="verification">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h3 style={{ marginTop: 0 }}>Verification</h3>
+          <span className={`status ${v.ok ? 'ok' : v.state === 'stale' ? 'hold' : 'wait'}`} data-testid="verification-label"><span className="ico" aria-hidden>{v.ok ? '✓' : v.state === 'stale' ? '!' : '…'}</span>{v.label}</span>
+        </div>
+        <p className="small">{v.message}</p>
+        <ul className="small" style={{ paddingLeft: 18 }}>{v.evidence.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        {v.state === 'stale' && d.delivery.render && <StaleDetail a={a} sha={d.delivery.render.artifactSha256} />}
+        {d.delivery.render && <PerceptualCheck a={a} sha={d.delivery.render.artifactSha256} />}
+        <h3>Approval</h3>
+        {d.approvals.valid.map((x) => <div key={x.id} className="small">✓ {x.scope} approved by {x.reviewer.name} at {x.at}</div>)}
+        {d.approvals.expired.map((x) => <div key={x.approval.id} className="small muted">Expired: {x.approval.reviewer.name}: {x.reasons.join('; ')}</div>)}
+        <div className="row" style={{ marginTop: 8 }}>
+          <input type="text" aria-label="Reviewer name" value={reviewer} onChange={(e) => setReviewer(e.target.value)} />
+          <button
+            className="btn primary"
+            data-testid="approve"
+            onClick={() => {
+              const opened = a.campaignDigest;
+              s.apply((x) => approve(x, d.delivery.id, { name: reviewer || 'Reviewer' }, 'picture', new Date().toISOString(), opened), `Approve ${d.delivery.label}`);
+            }}
+          >
+            Approve picture
+          </button>
+        </div>
+        <p className="small muted">Approval is refused unless the render is verified against the current timeline and no hold or review is open. It binds the exact timeline, render, schedule and findings you see.</p>
+      </div>
+    </div>
+  );
+}
+
+function PerceptualCheck({ a, sha }: { a: CampaignAnalysis; sha: string }) {
+  const c = a.index.campaign;
+  const rep = c.mediaReports.find((r) => r.sha256 === sha);
+  const r = c.restrictions[0];
+  const srcSha = r ? c.assets.find((x) => x.id === r.asset.id && x.revision === r.asset.revision)?.sha256 : undefined;
+  const src = c.mediaReports.find((m) => m.sha256 === srcSha);
+  const res = useMemo(() => (rep?.dhash && src?.dhash && r ? alignSequences(src.dhash.slice(r.span.start, r.span.end), rep.dhash) : null), [rep, src, r]);
+  if (!res || !r) return null;
+  const aligned = res.runs.filter((x) => x.confidence === 'aligned');
+  return (
+    <details className="small" style={{ marginTop: 6 }} data-testid="perceptual">
+      <summary>Perceptual search (dHash, ≤ {res.thresholds.maxDistance} bits): {aligned.length ? `similar to restricted frames at ${aligned.map((x) => `${x.target.start}–${x.target.end - 1} (${x.direction})`).join(', ')}` : 'no aligned match'}</summary>
+      <p className="muted">Evidence type: perceptual similarity from the local media report, independent of the timeline. {res.note} Measured on known variants in docs/measurements/fingerprint.json; a 10% crop defeats it.</p>
+    </details>
+  );
+}
+
+function StaleDetail({ a, sha }: { a: CampaignAnalysis; sha: string }) {
+  const rep = a.index.campaign.mediaReports.find((r) => r.sha256 === sha);
+  const r = a.index.campaign.restrictions[0];
+  if (!rep || !r) return null;
+  const assetSha = a.index.campaign.assets.find((x) => x.id === r.asset.id && x.revision === r.asset.revision)?.sha256;
+  const src = a.index.campaign.mediaReports.find((m) => m.sha256 === assetSha);
+  if (!src) return null;
+  const restricted = new Map<string, number>();
+  for (let f = r.span.start; f < r.span.end; f++) if (src.frameHashes[f]) restricted.set(src.frameHashes[f]!, f);
+  const hits = rep.frameHashes.map((h, i) => [i, restricted.get(h)] as const).filter(([, f]) => f !== undefined);
+  if (!hits.length) return <p className="small">The old file contains no restricted frames, but it is still not the render of the current timeline.</p>;
+  return (
+    <div className="banner hold small" data-testid="stale-detail">
+      Decoded pixels of this file still show {r.asset.id} frames {hits[0]![1]}–{hits[hits.length - 1]![1]} at output {hits[0]![0]}–{hits[hits.length - 1]![0]}. The hold stays open.
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Challenge */
+
+export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
+  const c = s.working!;
+  const [did, setDid] = useState(c.deliveries[0]?.id ?? '');
+  const d = c.deliveries.find((x) => x.id === did);
+  const init = d ? wallTime(parseInstant(d.publishAt), d.zone) : { date: '2026-12-20', time: '17:30:00' };
+  const [date, setDate] = useState(init.date);
+  const [time, setTime] = useState(init.time);
+  const [choice, setChoice] = useState<number>(0);
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [target, setTarget] = useState<string>('__new');
+  const [newName, setNewName] = useState('Judge cut');
+  const [msg, setMsg] = useState('');
+  const zone = d?.zone ?? c.zone;
+  const res = useMemo(() => {
+    try {
+      return localToInstant(date, time.length === 5 ? `${time}:00` : time, zone);
+    } catch (e) {
+      return { kind: 'nonexistent' as const, message: (e as Error).message };
+    }
+  }, [date, time, zone]);
+  const confirmed: Record<string, ChildRef> = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v).map(([k, v]) => [k, v.startsWith('sha:') ? { kind: 'artifact', sha256: v.slice(4) } : { kind: 'asset', id: v.split('@')[0]!, revision: Number(v.split('@')[1]) }]));
+  const editId = target === '__new' ? `judge-${newName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cut'}` : c.deliveries.find((x) => x.id === target)?.edit.id ?? 'judge';
+  const imported: ImportResult | null = useMemo(() => (file ? importOtio(file.text, { editId, revision: nextRevision(c, editId), label: newName, confirmed }) : null), [file, editId, c, newName, JSON.stringify(confirmed)]);
+  const unresolved = imported?.ok ? [...new Set(imported.edits.flatMap((e) => e.placements.filter((p) => p.child.kind === 'unresolved').map((p) => (p.child as { ref: string }).ref)))] : [];
+  const r = c.restrictions[0];
+  const scenario = (name: string) => {
+    if (!r) return;
+    if (name === 'adjacent') s.apply((x) => setRestrictionSpan(x, r.id, 240, 252), 'Adjacent control: restriction 240–251');
+    if (name === 'nooverlap') s.apply((x) => setRestrictionSpan(x, r.id, 0, 12), 'No-overlap case: restriction 0–11');
+    if (name === 'early-bts') s.apply((x) => setPublishAt(x, 'bts', '2026-12-20T12:29:59Z'), 'Behind the scenes one second before lift');
+    if (name === 'stale' && s.bundle) {
+      const res2 = importBundledTimeline(s.bundle, 'launch-v2.otio');
+      if (res2.ok) s.apply((x) => setDeliveryEdit(x.edits.some((e) => editKey(e) === editKey(res2.root)) ? x : addEdits(x, res2.edits), 'launch', res2.root), 'Stale-export trap: launch-v2 timeline with launch-v1.mp4');
+    }
+  };
+  return (
+    <div className="panel" data-testid="challenge-panel">
+      <div className="banner info small">Change anything below. Every result is recomputed from the data. Reset only reloads the local sample; it never deletes Jira work.</div>
+      <div className="grid2">
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Scenarios</h3>
+          <div className="row">
+            {c.id === 'sample-livery-reveal' && (
+              <>
+                <button className="btn" onClick={() => scenario('adjacent')}>Adjacent-range control</button>
+                <button className="btn" onClick={() => scenario('stale')} data-testid="scenario-stale">Stale-export trap</button>
+                <button className="btn" onClick={() => scenario('early-bts')}>BTS at 12:29:59 UTC</button>
+              </>
+            )}
+            <button className="btn" onClick={() => scenario('nooverlap')}>No-overlap case</button>
+          </div>
+          <h3>Publication time</h3>
+          <div className="row">
+            <select aria-label="Delivery" value={did} onChange={(e) => { setDid(e.target.value); const nd = c.deliveries.find((x) => x.id === e.target.value); if (nd) { const w = wallTime(parseInstant(nd.publishAt), nd.zone); setDate(w.date); setTime(w.time); } }}>
+              {c.deliveries.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+            </select>
+            <input type="date" aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="time" step={1} aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <span className="small muted">{zone}</span>
+          </div>
+          <div className="small" style={{ margin: '6px 0' }}>
+            {res.kind === 'ok' && <>= {describeInstant(res.instant, 'UTC').utc}</>}
+            {res.kind === 'nonexistent' && <span className="banner warn">{res.message}</span>}
+            {res.kind === 'ambiguous' && (
+              <span className="banner warn">
+                Ambiguous local time. Choose the offset:{' '}
+                {res.options.map((o, i) => <label key={o.offset}><input type="radio" checked={choice === i} onChange={() => setChoice(i)} /> {o.offset}</label>)}
+              </span>
+            )}
+          </div>
+          <button
+            className="btn primary"
+            disabled={res.kind === 'nonexistent' || !d}
+            onClick={() => {
+              const inst = res.kind === 'ok' ? res.instant : res.kind === 'ambiguous' ? res.options[choice]!.instant : null;
+              if (inst !== null && d) s.apply((x) => setPublishAt(x, d.id, toIsoInZone(inst, d.zone)), `Move ${d.label} to ${toIsoInZone(inst, d.zone)}`);
+            }}
+            data-testid="apply-time"
+          >
+            Apply time
+          </button>
+          {d && (
+            <>
+              <h3>Region and outlet</h3>
+              <div className="row">
+                <input type="text" aria-label="Region" defaultValue={d.region} id="rg" style={{ width: 70 }} />
+                <input type="text" aria-label="Outlet" defaultValue={d.outlet} id="ol" style={{ width: 120 }} />
+                <button className="btn" onClick={() => s.apply((x) => setRegionOutlet(x, d.id, (document.getElementById('rg') as HTMLInputElement).value, (document.getElementById('ol') as HTMLInputElement).value), `Region/outlet for ${d.label}`)}>Apply</button>
+              </div>
+            </>
+          )}
+          {r && (
+            <>
+              <h3>Restriction lift</h3>
+              <div className="row small">
+                <span className="tc">{r.before ? describeInstant(parseInstant(r.before), c.zone).local : 'none'}</span>
+                <button className="btn subtle" onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) + 15 * 60_000, c.zone)), 'Lift +15 min')}>+15 min</button>
+                <button className="btn subtle" onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) - 15 * 60_000, c.zone)), 'Lift −15 min')}>−15 min</button>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Import an unfamiliar timeline</h3>
+          <p className="small muted">Any OpenTimelineIO JSON file. No CutRecall metadata is required; unknown media must be mapped before it counts.</p>
+          <input type="file" accept=".otio,.json" aria-label="OTIO file" data-testid="otio-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setFile({ name: f.name, text: await f.text() }); }} />
+          {imported && !imported.ok && <Err msg={imported.errors.map((x) => `${x.path || 'file'}: ${x.message}`).join('; ')} />}
+          {imported?.ok && (
+            <div className="small" data-testid="import-preview">
+              <p>
+                <strong>{file!.name}</strong>: {imported.summary.duration} frames at {imported.summary.rate} fps · {imported.summary.tracks} tracks · {imported.summary.clips} clips · {imported.summary.gaps} gaps · {imported.summary.transitions} transitions · {imported.summary.nestedStacks} nested · {Object.entries(imported.summary.effects).map(([k, v]) => `${v} ${k}`).join(', ') || 'no effects'}
+              </p>
+              {imported.warnings.filter((w) => w.severity !== 'info').length > 0 && (
+                <details open>
+                  <summary>{imported.warnings.filter((w) => w.severity !== 'info').length} item(s) need review</summary>
+                  <ul>{imported.warnings.filter((w) => w.severity !== 'info').map((w, i) => <li key={i}>{w.message}</li>)}</ul>
+                </details>
+              )}
+              {unresolved.map((u) => (
+                <div key={u} className="row">
+                  <span className="tc">{u}</span>
+                  <select aria-label={`Identity for ${u}`} value={mapping[u] ?? ''} onChange={(e) => setMapping({ ...mapping, [u]: e.target.value })}>
+                    <option value="">Review required (unmapped)</option>
+                    {c.assets.map((x) => <option key={x.id} value={`${x.id}@${x.revision}`}>{x.label}</option>)}
+                    {c.manifests.map((m) => <option key={m.sha256} value={`sha:${m.sha256}`}>render {m.artifactId}</option>)}
+                  </select>
+                </div>
+              ))}
+              <div className="row" style={{ marginTop: 6 }}>
+                <select aria-label="Target delivery" value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="__new">New delivery…</option>
+                  {c.deliveries.map((x) => <option key={x.id} value={x.id}>Replace timeline of {x.label}</option>)}
+                </select>
+                {target === '__new' && <input type="text" aria-label="New delivery name" value={newName} onChange={(e) => setNewName(e.target.value)} />}
+                <button
+                  className="btn primary"
+                  data-testid="confirm-import"
+                  onClick={() => {
+                    if (!imported.ok) return;
+                    if (target === '__new') {
+                      const pub = c.deliveries[0]?.publishAt ?? new Date().toISOString();
+                      s.apply((x) => addDelivery(addEdits(x, imported.edits), { id: editId, label: newName, edit: { id: imported.root.id, revision: imported.root.revision }, publishAt: pub, zone: x.zone, region: x.deliveries[0]?.region ?? 'GLOBAL', outlet: 'web' }), `Import ${file!.name} as ${newName}`);
+                    } else s.apply((x) => setDeliveryEdit(addEdits(x, imported.edits), target, imported.root), `Import ${file!.name} into ${target}`);
+                    setFile(null);
+                    setMapping({});
+                  }}
+                >
+                  Confirm import
+                </button>
+              </div>
+            </div>
+          )}
+          <Err msg={msg} />
+          <h3>Results now</h3>
+          <ul className="plain small">{a.deliveries.map((x) => <li key={x.delivery.id}><StatusLabel d={x} /> {x.delivery.label}: {x.headline}</li>)}</ul>
+          <button className="btn subtle" onClick={() => setMsg('')} hidden>clear</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Atlassian */
+
+interface CheckResult { at: string; checks: Record<string, { status: 'verified' | 'failed'; detail: string }> }
+interface GraphRun { at: string; query: string; ari: string; returnedKeys: string[]; delta: { joined: { item: { key: string }; deliveryId: string }[]; triage: { key: string; summary?: string }[]; removed: { key: string; deliveryId?: string }[] }; errors: unknown[] }
+
+export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: (x: Record<string, Integration>) => void }) {
+  const c = s.working!;
+  const local = backend.kind === 'local';
+  const [check, setCheck] = useState<CheckResult | null>(null);
+  const [issueKey, setIssueKey] = useState(c.campaignIssueKey ?? '');
+  const [graph, setGraph] = useState<GraphRun | null>(null);
+  const [mapKey, setMapKey] = useState('');
+  const [mapDel, setMapDel] = useState(c.pendingDeliveries?.[0]?.id ?? c.deliveries[0]?.id ?? '');
+  const [projects, setProjects] = useState<{ key: string; name: string; issueTypes: { id: string; name: string; required: string[] }[] }[] | null>(null);
+  const [proj, setProj] = useState('');
+  const [type, setType] = useState('');
+  const [preview, setPreview] = useState<{ proposal: ReturnType<typeof proposeIncident>; revision: number } | null>(null);
+  const [result, setResult] = useState<{ results: { role: string; summary: string; outcome: string; key?: string; detail: string }[]; links: { from: string; to: string; outcome: string }[] } | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const localProposal = useMemo(() => proposeIncident(c, a, plan, 'local-preview'), [c, a, plan]);
+  const run = async <T,>(label: string, f: () => Promise<{ ok: true; data: T } | { ok: false; error: string; code: string }>, then: (d: T) => void) => {
+    setBusy(label);
+    setErr('');
+    const r = await f();
+    setBusy('');
+    if (r.ok) then(r.data);
+    else setErr(`${label}: ${r.error}`);
+  };
+  const ensureSaved = async () => {
+    if (!s.dirty) return true;
+    setErr('Save your changes first: Jira work is created from the saved revision, which the server re-checks.');
+    return false;
+  };
+  const applyGraph = (g: GraphRun) => {
+    let changed = false;
+    s.apply((x) => {
+      let y = x;
+      for (const j of g.delta.joined) {
+        const inCampaign = y.deliveries.find((d) => d.id === j.deliveryId);
+        if (!inCampaign || inCampaign.jira?.key !== j.item.key) {
+          y = linkDelivery(y, j.deliveryId, j.item.key, 'teamwork-graph');
+          changed = true;
+        }
+      }
+      for (const r of g.delta.removed) {
+        y = markLinkRemoved(y, r.key);
+        changed = true;
+      }
+      return y;
+    }, `Teamwork Graph result for ${issueKey}`);
+    return changed;
+  };
+  return (
+    <div className="panel" data-testid="atlassian-panel">
+      {local && (
+        <div className="banner warn small" data-testid="local-banner">
+          <div>
+            <strong>Local preview.</strong> Jira, Teamwork Graph and Rovo are disconnected here, and nothing below writes to Atlassian. To connect: install CutRecall on a Jira Cloud site (<span className="tc">forge deploy</span> then <span className="tc">forge install</span>), grant the scopes <span className="tc">read:jira-work, write:jira-work, read:jira-user, read:graph:issue:jira, storage:app</span>, and open Apps → CutRecall.
+          </div>
+        </div>
+      )}
+      <div className="grid2">
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Platform check</h3>
+          <div className="row">
+            {Object.entries(integrations).map(([k, v]) => <span key={k} className={`pill ${v}`} data-testid={`int-${k}`}>{k}: {v}</span>)}
+          </div>
+          <button className="btn" disabled={local || !!busy} style={{ marginTop: 8 }} onClick={() => run('Platform check', () => backend.call<CheckResult>('platformCheck'), (d) => { setCheck(d); setIntegrations({ ...integrations, jira: d.checks['jira']?.status ?? 'failed', teamworkGraph: d.checks['teamworkGraph']?.status ?? 'failed', storage: d.checks['storage']?.status ?? 'failed' }); })}>
+            Run live check
+          </button>
+          {check && <ul className="small">{Object.entries(check.checks).map(([k, v]) => <li key={k}><strong>{k}</strong> {v.status}: {v.detail}</li>)}</ul>}
+
+          <h3>Teamwork Graph: deliveries linked to the campaign</h3>
+          <div className="row">
+            <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} onChange={(e) => setIssueKey(e.target.value.toUpperCase())} />
+            <button className="btn primary" disabled={local || !issueKey || !!busy} onClick={() => run('Teamwork Graph', () => backend.call<GraphRun>('refreshGraph', { issueKey }), (g) => { setGraph(g); applyGraph(g); })} data-testid="graph-refresh">
+              Read linked work
+            </button>
+          </div>
+          <p className="small muted">Curated query <span className="tc">jiraWorkItemHierarchy(kinds: LINKED, CHILD)</span>, run as you. Results are permission-filtered: an empty result means “empty or not permitted”, never “no deliveries”.</p>
+          {graph && (
+            <div className="small" data-testid="graph-result">
+              <div>{graph.at} · {graph.query} · returned {graph.returnedKeys.join(', ') || 'nothing'}</div>
+              {graph.delta.joined.map((j) => <div key={j.item.key}>+ {j.item.key} → {j.deliveryId} joins the analysis</div>)}
+              {graph.delta.triage.map((t) => <div key={t.key}>? {t.key} {t.summary ?? ''}: linked but not mapped (triage)</div>)}
+              {graph.delta.removed.map((r) => <div key={r.key}>− {r.key}: link removed; {r.deliveryId ?? 'unmapped'} needs reconciliation</div>)}
+            </div>
+          )}
+          <h3>Map a work item to a delivery</h3>
+          <div className="row">
+            <input type="text" aria-label="Work item key" placeholder="LIV-5" value={mapKey} onChange={(e) => setMapKey(e.target.value.toUpperCase())} />
+            <select aria-label="Delivery to map" value={mapDel} onChange={(e) => setMapDel(e.target.value)}>
+              {[...(c.pendingDeliveries ?? []), ...c.deliveries].map((d) => <option key={d.id} value={d.id}>{d.label}{c.pendingDeliveries?.some((p) => p.id === d.id) ? ' (not yet in campaign)' : ''}</option>)}
+            </select>
+            <button
+              className="btn"
+              disabled={!/^[A-Z][A-Z0-9_]+-\d+$/.test(mapKey)}
+              data-testid="manual-link"
+              onClick={async () => {
+                if (!local) await backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel });
+                if (local) s.apply((x) => linkDelivery(x, mapDel, mapKey, 'manual'), `Manual link ${mapKey} → ${mapDel} (fallback, not Teamwork Graph)`);
+              }}
+            >
+              {local ? 'Link manually (fallback)' : 'Save mapping'}
+            </button>
+          </div>
+          <p className="small muted">{local ? 'Manual links are labeled as manual. They are not Teamwork Graph results.' : 'A mapping takes effect when Teamwork Graph returns the work item as linked to the campaign.'}</p>
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Create Jira work</h3>
+          <p className="small muted">Dry run first. Nothing is written until you confirm. Re-running is safe: every item has an idempotency key and a search token.</p>
+          <div className="scroll-x">
+            <table className="small" data-testid="dry-run">
+              <thead><tr><th>Role</th><th>Summary</th><th>Owner</th><th>Links</th></tr></thead>
+              <tbody>
+                {(preview?.proposal ?? localProposal).issues.map((i) => (
+                  <tr key={i.idempotencyKey}><td>{i.role}</td><td>{i.summary}</td><td>{i.assignee?.name ?? '—'}</td><td>{i.linkTo.join(', ') || (i.parentRole ? 'recall' : '—')}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small">Expected writes: {(preview?.proposal ?? localProposal).expectedWrites}. Ownership gaps: {(preview?.proposal ?? localProposal).ownershipGaps.length} (left unassigned, listed in each item).</p>
+          {!local && (
+            <>
+              <div className="row">
+                <button className="btn" disabled={!!busy} onClick={() => run('List projects', () => backend.call<typeof projects>('listProjects'), (p) => setProjects(p))}>Choose test project…</button>
+                {projects && (
+                  <>
+                    <select aria-label="Project" value={proj} onChange={(e) => { setProj(e.target.value); setType(''); }}>
+                      <option value="">Project…</option>
+                      {projects.map((p) => <option key={p.key} value={p.key}>{p.key} · {p.name}</option>)}
+                    </select>
+                    <select aria-label="Issue type" value={type} onChange={(e) => setType(e.target.value)}>
+                      <option value="">Issue type…</option>
+                      {projects.find((p) => p.key === proj)?.issueTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </>
+                )}
+              </div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="btn" disabled={!!busy || !s.saved} onClick={async () => { if (await ensureSaved()) run('Server dry run', () => backend.call<{ proposal: ReturnType<typeof proposeIncident>; revision: number }>('previewIncident', { expectedRevision: s.saved!.revision, planOptions: opts }), setPreview); }}>Server dry run</button>
+                <button
+                  className="btn primary"
+                  disabled={!!busy || !preview || !proj || !type}
+                  data-testid="commit-jira"
+                  onClick={() => run('Create Jira work', () => backend.call<NonNullable<typeof result>>('commitIncident', { expectedRevision: preview!.revision, incidentRevision: preview!.proposal.incidentRevision, projectKey: proj, issueTypeId: type, planOptions: opts }), setResult)}
+                >
+                  {result ? 'Run again (retry-safe)' : `Confirm: create ${preview?.proposal.issues.length ?? ''} work items in ${proj || '…'}`}
+                </button>
+              </div>
+            </>
+          )}
+          {busy && <p className="small">{busy}…</p>}
+          <Err msg={err} />
+          {result && (
+            <div className="small" data-testid="jira-result">
+              <table>
+                <thead><tr><th>Outcome</th><th>Work item</th><th>Summary</th><th>Detail</th></tr></thead>
+                <tbody>
+                  {result.results.map((r, i) => (
+                    <tr key={i}><td>{r.outcome}</td><td>{r.key ? <a href={siteUrl ? `${siteUrl}/browse/${r.key}` : undefined} target="_top">{r.key}</a> : '—'}</td><td>{r.summary}</td><td>{r.detail}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <div>{result.links.filter((l) => l.outcome === 'linked').length} links created, {result.links.filter((l) => l.outcome !== 'linked').length} failed.</div>
+              <p className="muted">A completed editing ticket does not lift a hold. Only a verified export and a current approval do.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Lineage */
+
+export function LineagePanel({ a }: { a: CampaignAnalysis }) {
+  const c = a.index.campaign;
+  const children = new Map<string, string[]>();
+  for (const m of c.manifests) for (const p of m.parents) children.set(p.artifactId, [...(children.get(p.artifactId) ?? []), m.artifactId]);
+  const roots = c.manifests.filter((m) => m.parents.length === 0 && (children.get(m.artifactId)?.length ?? 0) > 0);
+  const byRender = new Map(a.deliveries.filter((d) => d.delivery.render).map((d) => [c.manifests.find((m) => m.sha256 === d.delivery.render!.artifactSha256)?.artifactId, d]));
+  const Node = ({ id, depth }: { id: string; depth: number }) => {
+    const d = byRender.get(id);
+    return (
+      <li style={{ marginLeft: depth * 18 }}>
+        <span className="tc">{id}</span>{' '}
+        {d ? <><StatusLabel d={d} /> <span className="small">{d.delivery.label}: {d.headline}</span></> : <span className="small muted">intermediate render{depth === 0 ? ' (generation 1)' : ''}</span>}
+        {(children.get(id) ?? []).length > 0 && <ul className="plain">{children.get(id)!.map((k) => <Node key={k} id={k} depth={1} />)}</ul>}
+      </li>
+    );
+  };
+  const gen = a.deliveries.flatMap((d) => d.violations.filter((f) => f.path.some((s) => s.viaArtifact)).map((f) => ({ d, f })));
+  return (
+    <div className="panel" data-testid="lineage-panel">
+      {roots.length === 0 && <div className="empty">No re-imported renders in this campaign. Load the Harbour Lights sample to see Generational Recall.</div>}
+      {roots.length > 0 && (
+        <>
+          <div className="banner hold" data-testid="generational-headline">
+            {gen.length ? `${new Set(gen.map((x) => x.d.delivery.id)).size} independently exported deliveries still contain the restricted frames through re-imported renders.` : 'No derived export carries restricted frames.'}
+          </div>
+          <div className="grid2">
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Export lineage (provenance manifests)</h3>
+              <ul className="plain">{roots.map((r) => <Node key={r.artifactId} id={r.artifactId} depth={0} />)}</ul>
+            </div>
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Frame paths across generations</h3>
+              <ul className="small" style={{ paddingLeft: 18 }}>
+                {gen.map(({ d, f }) => (
+                  <li key={f.id}>
+                    <strong>{d.delivery.label}</strong> output {f.outputSpans.map(inclusiveLabel).join(', ')} ← source {f.sourceFrames.map(inclusiveLabel).join(', ')}
+                    <div className="muted">{pathSummary(f.path)}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </>
+      )}
+      {a.lineageIssues.length > 0 && (
+        <div className="banner warn small">
+          <ul style={{ margin: 0 }}>{a.lineageIssues.map((i, k) => <li key={k}>{i.code}: {i.message}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Evidence */
+
+export function EvidencePanel({ s, a, plan, integrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; integrations: Record<string, Integration> }) {
+  const [audit, setAudit] = useState<{ seq: number; at: string; actor: string; action: string; subject: string; hash: string }[] | null>(null);
+  const c = s.working!;
+  const ev = useMemo(() => buildEvidence(c, a, plan, { generatedAt: new Date().toISOString(), integrations }), [c, a, plan, integrations]);
+  return (
+    <div className="panel" data-testid="evidence-panel">
+      {!ev.json.complete && <div className="banner warn small"><strong>Incomplete report.</strong> {ev.json.incompleteBecause.join('; ')}</div>}
+      <div className="row">
+        <button className="btn primary" onClick={() => download(`cutrecall-evidence-${c.id}.json`, JSON.stringify(ev.json, null, 2))} data-testid="download-evidence">Download evidence JSON</button>
+        <button className="btn" onClick={() => download(`cutrecall-evidence-${c.id}.md`, ev.markdown, 'text/markdown')}>Download readable report</button>
+        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail'); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
+        <span className="small muted">Report digest <span className="tc">{ev.json.reportDigest.slice(0, 16)}</span></span>
+      </div>
+      <pre className="small card" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto', marginTop: 8 }}>{ev.markdown}</pre>
+      {audit && (
+        <table className="small">
+          <thead><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th><th>Hash</th></tr></thead>
+          <tbody>{audit.map((e) => <tr key={e.seq}><td>{e.seq}</td><td>{e.at}</td><td>{e.actor}</td><td>{e.action}: {e.subject}</td><td className="tc">{e.hash.slice(0, 12)}</td></tr>)}</tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+export { when };

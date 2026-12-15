@@ -34,9 +34,9 @@ def font(size):
 F_BIG, F_SMALL = font(64), font(14)
 
 ASSETS = {
-    "ferry_a": dict(label="Cam A Â· harbour ferry", frames=480, bg=(18, 62, 84), accent=(255, 214, 102)),
-    "ferry_alt": dict(label="Cam A alt Â· clean take", frames=480, bg=(20, 84, 58), accent=(190, 255, 200)),
-    "interview_b": dict(label="Cam B Â· interview", frames=360, bg=(84, 52, 28), accent=(255, 200, 150)),
+    "ferry_a": dict(label="Cam A · harbour ferry", frames=480, bg=(18, 62, 84), accent=(255, 214, 102)),
+    "ferry_alt": dict(label="Cam A alt · clean take", frames=480, bg=(20, 84, 58), accent=(190, 255, 200)),
+    "interview_b": dict(label="Cam B · interview", frames=360, bg=(84, 52, 28), accent=(255, 200, 150)),
     "archive_c": dict(label="Archive 1987 reel", frames=240, bg=(70, 70, 70), accent=(230, 220, 190)),
 }
 FACE = (300, 324)  # ferry_a frames showing a bystander who withdrew consent (half-open)
@@ -264,7 +264,7 @@ def main():
     people = dict(
         maya={"name": "Maya Okafor", "role": "Series producer"},
         tom={"name": "Tom Reyes", "role": "Trailer editor"},
-        ines={"name": "InÃªs Duarte", "role": "Social editor"},
+        ines={"name": "Inês Duarte", "role": "Social editor"},
         kofi={"name": "Kofi Mensah", "role": "Documentary editor"},
         legal={"name": "Hannah Brooks", "role": "Clearances"},
     )
@@ -284,12 +284,12 @@ def main():
         "renders": [dict(path=r["path"], timeline=r["timeline"], frames=r["frames"], parents=r["parents"], renderedBy="tools/make_documentary.py independent OTIO renderer") for r in renders.values()],
         "bundle": {
             "id": "sample-harbour-lights",
-            "label": "Sample Â· Harbour Lights documentary",
+            "label": "Sample · Harbour Lights documentary",
             "synthetic": True,
             "provenance": "Synthetic media authored and rendered by tools/make_documentary.py with the official OpenTimelineIO library. Independent of the racing kit and of the CutRecall engine. People are fictional.",
             "zone": "Europe/London",
             "deliveries": [dict(id=i, label=l, timeline=f"{t}.otio", publishAt=p, region=rg, outlet=o, editor=e, owner=people["maya"], render=f"{t}.mp4", approvedBy=people["legal"]) for i, l, t, p, rg, o, e in deliveries],
-            "restrictions": [dict(id="consent-3", revision=1, label="Consent withdrawn", asset=dict(id="ferry_a", revision=1), span=dict(start=FACE[0], end=FACE[1]), reason="A bystander visible in Cam A frames 300â€“323 withdrew consent. The documentary was re-cut; every derived export must be checked (sample policy).", authority="Clearances (fictional)", evidence=dict(kind="sample", ref="fixtures/documentary/project.json#restriction", revision="1"), confirmedBy="Hannah Brooks")],
+            "restrictions": [dict(id="consent-3", revision=1, label="Consent withdrawn", asset=dict(id="ferry_a", revision=1), span=dict(start=FACE[0], end=FACE[1]), reason="A bystander visible in Cam A frames 300–323 withdrew consent. The documentary was re-cut; every derived export must be checked (sample policy).", authority="Clearances (fictional)", evidence=dict(kind="sample", ref="fixtures/documentary/project.json#restriction", revision="1"), confirmedBy="Hannah Brooks")],
             "alternates": [dict(**{"for": dict(id="ferry_a", revision=1)}, asset=dict(id="ferry_alt", revision=1), note="clean take of the same ferry move", approvedBy="Hannah Brooks")],
             "costModel": {"reExport": 1},
             "availableImports": [],

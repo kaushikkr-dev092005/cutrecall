@@ -1,0 +1,168 @@
+{
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+    "cores": 12,
+    "memGB": 32,
+    "os": "win32 10.0.26300",
+    "node": "v26.14.0"
+  },
+  "date": "2026-12-15T11:34:55.129Z",
+  "baselines": [
+    {
+      "name": "racing, restriction 240-252 (+1 frame)",
+      "deliveries": 4,
+      "truthHolds": 3,
+      "baselineSourceOnly": {
+        "holds": 4,
+        "falseHolds": 1,
+        "missed": 0
+      },
+      "baselineSourceAndTime": {
+        "holds": 3,
+        "falseHolds": 0,
+        "missed": 0
+      },
+      "cutrecall": {
+        "holds": 3,
+        "falseHolds": 0,
+        "missed": 0,
+        "affectedFrames": 27,
+        "reviews": 0
+      },
+      "repair": {
+        "cost": 4,
+        "status": "optimal",
+        "edits": 2,
+        "distinctReExports": 3,
+        "runnerUpCost": 5
+      }
+    },
+    {
+      "name": "documentary, consent withdrawn 300-323",
+      "deliveries": 7,
+      "truthHolds": 5,
+      "baselineSourceOnly": {
+        "holds": 7,
+        "falseHolds": 2,
+        "missed": 0
+      },
+      "baselineSourceAndTime": {
+        "holds": 7,
+        "falseHolds": 2,
+        "missed": 0
+      },
+      "cutrecall": {
+        "holds": 5,
+        "falseHolds": 0,
+        "missed": 0,
+        "affectedFrames": 108,
+        "reviews": 0
+      },
+      "repair": {
+        "cost": 9,
+        "status": "optimal",
+        "edits": 1,
+        "distinctReExports": 7,
+        "runnerUpCost": 11
+      }
+    }
+  ],
+  "scale": [
+    {
+      "assets": 20,
+      "nested": 10,
+      "deliveries": 50,
+      "placements": 2200,
+      "holds": 4,
+      "reviews": 26,
+      "fullAnalysisCold": {
+        "runs": 7,
+        "medianMs": 39.03,
+        "p95Ms": 48.75,
+        "maxMs": 48.75
+      },
+      "incrementalWithCache": {
+        "runs": 7,
+        "medianMs": 32.18,
+        "p95Ms": 35.77,
+        "maxMs": 35.77
+      },
+      "incrementalAgreesWithFullRebuild": true,
+      "cacheHitsLastRun": 3165,
+      "plan": {
+        "runs": 3,
+        "medianMs": 59.64,
+        "p95Ms": 62.8,
+        "maxMs": 62.8,
+        "status": "optimal",
+        "method": "branch-and-bound",
+        "candidates": 13,
+        "cost": 10
+      }
+    },
+    {
+      "assets": 50,
+      "nested": 40,
+      "deliveries": 200,
+      "placements": 12800,
+      "holds": 22,
+      "reviews": 122,
+      "fullAnalysisCold": {
+        "runs": 7,
+        "medianMs": 223.76,
+        "p95Ms": 239.66,
+        "maxMs": 239.66
+      },
+      "incrementalWithCache": {
+        "runs": 7,
+        "medianMs": 187.18,
+        "p95Ms": 190.46,
+        "maxMs": 190.46
+      },
+      "incrementalAgreesWithFullRebuild": true,
+      "cacheHitsLastRun": 15980,
+      "plan": {
+        "runs": 3,
+        "medianMs": 649.41,
+        "p95Ms": 673.61,
+        "maxMs": 673.61,
+        "status": "optimal",
+        "method": "branch-and-bound",
+        "candidates": 45,
+        "cost": 36
+      }
+    },
+    {
+      "assets": 100,
+      "nested": 80,
+      "deliveries": 500,
+      "placements": 41600,
+      "holds": 35,
+      "reviews": 362,
+      "fullAnalysisCold": {
+        "runs": 7,
+        "medianMs": 732.24,
+        "p95Ms": 737.92,
+        "maxMs": 737.92
+      },
+      "incrementalWithCache": {
+        "runs": 7,
+        "medianMs": 619.62,
+        "p95Ms": 627.3,
+        "maxMs": 627.3
+      },
+      "incrementalAgreesWithFullRebuild": true,
+      "cacheHitsLastRun": 47415,
+      "plan": {
+        "runs": 3,
+        "medianMs": 1530.91,
+        "p95Ms": 1637.76,
+        "maxMs": 1637.76,
+        "status": "best-found",
+        "method": "greedy",
+        "candidates": 83,
+        "cost": 43
+      }
+    }
+  ]
+}

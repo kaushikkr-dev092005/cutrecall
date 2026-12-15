@@ -36,8 +36,13 @@ export type Resolved =
   | { readonly kind: 'missing'; readonly issue: LineageIssue };
 
 /** Content digest of an edit revision. Labels and warnings are excluded so renaming never changes identity. */
+const digestMemo = new WeakMap<EditRevision, string>();
 export function editDigest(e: EditRevision): string {
-  return digestOf({ id: e.id, revision: e.revision, rate: e.rate, duration: e.duration, placements: e.placements.map(stripLabel) });
+  const hit = digestMemo.get(e);
+  if (hit) return hit;
+  const d = digestOf({ id: e.id, revision: e.revision, rate: e.rate, duration: e.duration, placements: e.placements.map(stripLabel) });
+  digestMemo.set(e, d);
+  return d;
 }
 
 /** Digest of picture-affecting content only. Audio-only changes keep it stable. */
@@ -235,7 +240,10 @@ export class CampaignIndex {
   }
 
   /** Content digest of an edit including all descendants. Unchanged branches keep the same deep digest. */
+  private readonly deepCache = new Map<string, string>();
   deepDigest(k: string, seen = new Set<string>()): string {
+    const hit = this.deepCache.get(k);
+    if (hit) return hit;
     const e = this.edits.get(k);
     if (!e || seen.has(k)) return `missing:${k}`;
     seen.add(k);
@@ -246,6 +254,8 @@ export class CampaignIndex {
       return `missing:${r.issue.code}:${r.issue.subject}`;
     });
     seen.delete(k);
-    return digestOf([this.digest(e), kids]);
+    const d = digestOf([this.digest(e), kids]);
+    this.deepCache.set(k, d);
+    return d;
   }
 }

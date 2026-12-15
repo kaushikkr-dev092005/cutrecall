@@ -52,7 +52,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "87709c9347d4076c749130735da288730cc3beae3eddcc07c9aa885f5c06e86d"
+                                    "sha256": "23980b6135b97becad356b448a7a531d228b7171fbef39fcb0f49bb34281ab15"
                                 },
                                 "name": "",
                                 "available_range": {

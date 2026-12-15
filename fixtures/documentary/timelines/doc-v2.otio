@@ -119,7 +119,7 @@
                                             "DEFAULT_MEDIA": {
                                                 "OTIO_SCHEMA": "ExternalReference.1",
                                                 "metadata": {
-                                                    "sha256": "0c777c1468d77f763d5fc64a3559084ae24d9d97a3f81bf5f0a155957337578c"
+                                                    "sha256": "3866429d3b7b9d9d6bca533909d7c20ed6430472dc185225cd46a50ee380d7af"
                                                 },
                                                 "name": "",
                                                 "available_range": {
@@ -171,7 +171,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "1a36114f57446fadd9c5b62ae2528a7fd2db8a7cfb8fc7d9dcd6c4a91d8c7f5f"
+                                    "sha256": "aaf59e5eb082cab76dc0f7de45827639c15ef8e4dcf7487d0d3281fe81dbb50a"
                                 },
                                 "name": "",
                                 "available_range": {
@@ -234,7 +234,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "0c777c1468d77f763d5fc64a3559084ae24d9d97a3f81bf5f0a155957337578c"
+                                    "sha256": "3866429d3b7b9d9d6bca533909d7c20ed6430472dc185225cd46a50ee380d7af"
                                 },
                                 "name": "",
                                 "available_range": {
@@ -337,7 +337,7 @@
                             "DEFAULT_MEDIA": {
                                 "OTIO_SCHEMA": "ExternalReference.1",
                                 "metadata": {
-                                    "sha256": "23bf69edb25b63e3d42300e89330c15d85bb78c6ddd8b27a6d6fb9b33978d48c"
+                                    "sha256": "9b717a30d185c848d3ff25556a1a999a8d0a3a98d365d8cbae13cdecff722ed1"
                                 },
                                 "name": "",
                                 "available_range": {

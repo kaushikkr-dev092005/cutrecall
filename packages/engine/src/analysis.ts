@@ -301,7 +301,7 @@ function collectAssets(ix: CampaignIndex, k: string, out: Set<string>, seen: Set
 export function pathSummary(path: readonly PathStep[]): string {
   return path
     .map((s) => `${s.editKey.split('@')[0]}${s.viaArtifact ? ` (render ${s.viaArtifact.artifactId})` : ''} ${s.track}:${s.label}`)
-    .join(' â†’ ');
+    .join(' → ');
 }
 
 /**

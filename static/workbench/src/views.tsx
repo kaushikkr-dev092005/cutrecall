@@ -1,8 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import {
-  childRangeOf,
   describeInstant,
-  editKey,
   inclusiveLabel,
   parseInstant,
   resolveFrame,
@@ -12,6 +10,7 @@ import {
   type SampleBundle,
   type StatusCode,
   type Span,
+  union,
 } from '@cutrecall/engine';
 import { assetSprite, renderSprite, type Sprite } from './state.ts';
 
@@ -69,26 +68,21 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
   );
 }
 
-/** Source ranges each delivery reads from the restricted asset, found by walking its edit tree. */
+/** Source frames each delivery actually shows from the restricted asset, traced frame by frame (capped). */
 function sourceUses(a: CampaignAnalysis, rootKey: string, asset: string): { range: Span; label: string; depth: number }[] {
-  const out: { range: Span; label: string; depth: number }[] = [];
-  const seen = new Set<string>();
-  const walk = (k: string, depth: number) => {
-    if (seen.has(k) || depth > 12) return;
-    seen.add(k);
-    const e = a.index.edit(k);
-    if (!e) return;
-    for (const p of e.placements) {
-      if (!p.enabled || p.track.kind !== 'video') continue;
-      const r = a.index.resolve(p.child);
-      if (r.kind === 'asset' && `${r.asset.id}@${r.asset.revision}` === asset) {
-        const range = childRangeOf(p);
-        if (range) out.push({ range, label: `${e.label} ${p.track.name}`, depth });
-      } else if (r.kind === 'edit') walk(editKey(r.edit), depth + 1);
+  const e = a.index.edit(rootKey);
+  if (!e) return [];
+  const frames: Span[] = [];
+  const limit = Math.min(e.duration, 20_000);
+  let depth = 0;
+  for (let f = 0; f < limit; f++) {
+    const t = resolveFrame(a.index, rootKey, f);
+    if (t.kind === 'asset' && t.asset === asset) {
+      frames.push({ start: t.frame, end: t.frame + 1 });
+      depth = Math.max(depth, t.path.length - 1);
     }
-  };
-  walk(rootKey, 0);
-  return out;
+  }
+  return union(frames).map((range) => ({ range, label: `${e.label} shows source ${inclusiveLabel(range)}`, depth }));
 }
 
 export function Timeline({ a, restrictionId, selected, onSelect, onFrame, zoom }: { a: CampaignAnalysis; restrictionId: string; selected?: string; onSelect: (id: string) => void; onFrame: (id: string, f: number) => void; zoom: 'restriction' | 'full' }) {
@@ -107,7 +101,7 @@ export function Timeline({ a, restrictionId, selected, onSelect, onFrame, zoom }
   const minW = (s: Span) => Math.max(2, sx(s.end) - sx(s.start));
   const outTop = 60 + rows.length * rowH + 30;
   const maxDur = Math.max(...rows.map((d) => a.index.edit(d.editKey)?.duration ?? 0), 1);
-  const ox = (f: number) => L + (f / maxDur) * (W - L - 8);
+  const ox = (f: number) => L + (f / maxDur) * (W - L - 48);
   return (
     <section className="timeline card" aria-labelledby="tl-h">
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -171,7 +165,7 @@ export function Timeline({ a, restrictionId, selected, onSelect, onFrame, zoom }
                   <text x={ox(s.end) + 4} y={y + 16} fontSize={10} className="tc" fill="var(--hold-text)">{inclusiveLabel(s)}</text>
                 </g>
               ))}
-              <text x={Math.min(W - 40, ox(dur) + 4)} y={y + 16} fontSize={10} fill="var(--text-subtlest)" className="tc">{dur}f</text>
+              <text x={W - 4} y={y + 16} fontSize={10} fill="var(--text-subtlest)" className="tc" textAnchor="end">{dur}f</text>
             </g>
           );
         })}

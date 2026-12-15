@@ -2,7 +2,7 @@
  * Backend adapter. Inside Jira it calls Forge resolvers through @forge/bridge. Outside Jira it is a
  * clearly labeled local preview: browser storage only, and every Atlassian integration is disconnected.
  */
-import type { Campaign } from '@cutrecall/engine';
+import { campaignDigest, type Campaign } from '@cutrecall/engine';
 
 export type Integration = 'verified' | 'unverified' | 'disconnected' | 'failed';
 export type Out<T> = { ok: true; data: T } | { ok: false; error: string; code: string };
@@ -66,7 +66,6 @@ class LocalBackend implements Backend {
     const cur = await this.getState();
     const rev = cur.ok && cur.data ? cur.data.revision : 0;
     if (expectedRevision !== null && expectedRevision !== rev) return { ok: false, error: `Campaign changed: you edited revision ${expectedRevision}, current is ${rev}.`, code: 'conflict' };
-    const { campaignDigest } = await import('@cutrecall/engine');
     const digest = campaignDigest(campaign);
     try {
       localStorage.setItem(KEY, JSON.stringify({ campaign, revision: rev + 1, digest }));

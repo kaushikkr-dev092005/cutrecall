@@ -18,13 +18,15 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "benchmark": "node tools/benchmark.mts",
-    "build": "npm run build:samples && npm run build:backend && npm run build --workspace @cutrecall/workbench",
+    "build": "npm run build:backend && npm run build --workspace @cutrecall/workbench",
     "build:samples": "node tools/build-samples.mts",
     "build:backend": "esbuild backend/index.ts --bundle --platform=node --format=cjs --target=node22 --external:@forge/* --outfile=src/index.js --legal-comments=none",
     "verify:offline": "node tools/verify-offline.mts",
     "verify:media": "node tools/media-helper/cli.mts verify-samples",
     "verify:kit": "cd kit && python verify_kit.py",
-    "lint:forge": "forge lint"
+    "lint:forge": "forge lint",
+    "validate:manifest": "node tools/validate-manifest.mjs",
+    "eval:fingerprint": "node tools/eval-fingerprint.mts"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",
