@@ -112,3 +112,17 @@ export function approve(c: Campaign, deliveryId: string, reviewer: Person, scope
 export function setLocked(c: Campaign, deliveryId: string, locked: boolean): Campaign {
   return updateDelivery(c, deliveryId, (d) => ({ ...d, locked }));
 }
+
+/** A Jira link (from Teamwork Graph or a labeled manual mapping) brings a catalogued delivery into the analysis. */
+export function linkDelivery(c: Campaign, deliveryId: string, issueKey: string, source: 'teamwork-graph' | 'jira-rest' | 'manual' | 'sample-fixture'): Campaign {
+  const pending = c.pendingDeliveries?.find((d) => d.id === deliveryId);
+  if (pending) {
+    return { ...c, pendingDeliveries: c.pendingDeliveries!.filter((d) => d.id !== deliveryId), deliveries: [...c.deliveries, { ...pending, jira: { key: issueKey, source } }] };
+  }
+  return updateDelivery(c, deliveryId, (d) => ({ ...d, jira: { key: issueKey, source } }));
+}
+
+/** A link disappeared. The delivery stays in the analysis and requires reconciliation; it is never cleared silently. */
+export function markLinkRemoved(c: Campaign, issueKey: string): Campaign {
+  return { ...c, deliveries: c.deliveries.map((d) => (d.jira?.key === issueKey ? { ...d, jira: { ...d.jira, removed: true } } : d)) };
+}

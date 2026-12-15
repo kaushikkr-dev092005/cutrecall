@@ -1,0 +1,43 @@
+{
+ "method": "decoded-pixel trace of ferry_a frames 300-323 through every render (independent of timelines)",
+ "outputSpans": {
+  "doc-v1": [
+   [
+    108,
+    132
+   ]
+  ],
+  "doc-v2": [],
+  "trailer-v1": [
+   [
+    8,
+    32
+   ]
+  ],
+  "short-v1": [
+   [
+    8,
+    20
+   ]
+  ],
+  "reel-v1": [
+   [
+    24,
+    48
+   ]
+  ],
+  "insta-v1": [
+   [
+    8,
+    32
+   ]
+  ],
+  "regional-v1": [],
+  "sponsor-v1": [
+   [
+    10,
+    34
+   ]
+  ]
+ }
+}

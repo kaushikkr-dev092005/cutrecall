@@ -33,6 +33,8 @@ export interface SampleBundle {
     render?: string;
     approvedBy?: Person;
   }[];
+  /** Deliveries that join the analysis only after a Jira link connects them to the campaign. */
+  readonly pendingDeliveries?: SampleBundle['deliveries'];
   readonly renders: readonly { file: string; sha256: string; frames: number; timeline: string; preview?: string; parents?: readonly string[]; renderedBy?: string }[];
   readonly restrictions: readonly Restriction[];
   readonly alternates: readonly Alternate[];
@@ -76,7 +78,7 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
   const imports: Record<string, ImportResult> = {};
   const edits: EditRevision[] = [];
   const keyByFile = new Map<string, string>();
-  const needed = new Set([...bundle.deliveries.map((d) => d.timeline), ...bundle.renders.map((r) => r.timeline)]);
+  const needed = new Set([...bundle.deliveries.map((d) => d.timeline), ...(bundle.pendingDeliveries ?? []).map((d) => d.timeline), ...bundle.renders.map((r) => r.timeline)]);
   for (const t of bundle.timelines) {
     if (!needed.has(t.file)) continue;
     const res = importBundledTimeline(bundle, t.file);
@@ -128,12 +130,12 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
     identity: 'verified-hash',
   }));
   const approvals: Approval[] = [];
-  const deliveries: Delivery[] = bundle.deliveries.map((d) => {
+  const toDelivery = (d: SampleBundle['deliveries'][number], withApproval: boolean): Delivery => {
     const k = keyByFile.get(d.timeline);
     if (!k) throw new Error(`Delivery ${d.id} references unknown timeline ${d.timeline}`);
     const e = byKey.get(k)!;
     const render = d.render ? bundle.renders.find((r) => r.file === d.render) : undefined;
-    if (d.approvedBy && render) {
+    if (withApproval && d.approvedBy && render) {
       // The reviewer approved this exact picture and render before the restriction was known.
       approvals.push({
         id: `sample-${d.id}`,
@@ -159,7 +161,9 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
       ...(d.latestPublishAt ? { latestPublishAt: d.latestPublishAt } : {}),
       ...(render ? { render: { artifactSha256: render.sha256, fileName: render.file, attachedAt: bundle.createdAt, attachedBy: 'sample' } } : {}),
     };
-  });
+  };
+  const deliveries = bundle.deliveries.map((d) => toDelivery(d, true));
+  const pendingDeliveries = (bundle.pendingDeliveries ?? []).map((d) => toDelivery(d, false));
   const campaign: Campaign = {
     schema: 'cutrecall.campaign/1',
     id: bundle.id,
@@ -175,6 +179,7 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
     mediaReports: bundle.mediaReports,
     approvals,
     costModel: { ...DEFAULT_COSTS, ...bundle.costModel },
+    ...(pendingDeliveries.length ? { pendingDeliveries } : {}),
     ...(bundle.notes ? { notes: bundle.notes } : {}),
   };
   return { campaign, imports, bundle };

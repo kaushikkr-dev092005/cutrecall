@@ -116,6 +116,32 @@ export function generateCandidates(c: Campaign, a: CampaignAnalysis, opts: PlanO
         : childHitSpans(ix, c, f.path[depth + 1]!.editKey);
       const covers = coversVia(new Set([pid]));
 
+      // Re-conform to a newer render of the same parent edit that no longer carries the restricted frames.
+      if (p.child.kind === 'artifact') {
+        const sha = p.child.sha256;
+        const old = c.manifests.find((m) => m.sha256 === sha);
+        if (old) {
+          for (const m of c.manifests) {
+            if (m.edit.id !== old.edit.id || m.edit.revision <= old.edit.revision || m.frames !== old.frames) continue;
+            const clean = c.restrictions.every((r) => traceEdit(ix, r, editKey(m.edit)).length === 0);
+            if (!clean) continue;
+            make({
+              id: `reconform:${pid}:${m.artifactId}`,
+              kind: 'substitute',
+              category: 'edit',
+              label: `Re-conform ${p.label} in ${e.label} to ${m.artifactId}`,
+              description: `${e.label} was cut from the old render ${old.artifactId}. Swap in the corrected render ${m.artifactId} (same ${m.frames} frames, rendered from ${editKey(m.edit)}) at output ${inclusiveLabel(p.parentSpan)}.`,
+              covers,
+              editCost: costs.substitute,
+              touches: [pid],
+              changes: [{ kind: 'replace-child', editKey: step.editKey, occurrenceId: p.occurrenceId, child: { kind: 'artifact', sha256: m.sha256 } }],
+              sideEffects: ['frame content outside the removed shot may differ if the corrected render changed other shots; verify the new export'],
+              prerequisites: [`corrected render ${m.artifactId} available`],
+              editKeys: [step.editKey],
+            });
+          }
+        }
+      }
       if (isLeaf && p.child.kind === 'asset') {
         const childAsset = p.child;
         const alt = c.alternates.find((x) => x.for.id === childAsset.id && x.for.revision === childAsset.revision);

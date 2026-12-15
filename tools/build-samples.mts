@@ -56,6 +56,16 @@ function buildRacing() {
     bts: { region: 'IN', outlet: 'youtube', editor: people.lena },
   };
   const p = meta.policy;
+  // Teaser: authored independently (tools/make_teaser.py). Catalogued, joins only via a Jira link.
+  const teaserDir = join(root, 'fixtures', 'racing-extra');
+  if (existsSync(join(teaserDir, 'teaser-v1.otio'))) {
+    const tp = join(teaserDir, 'teaser-v1.otio');
+    timelines.push({ file: 'teaser-v1.otio', sha256: sha256File(tp), editId: 'teaser', revision: 1, label: 'Teaser v1', text: readFileSync(tp, 'utf8') });
+    const rp = join(teaserDir, 'teaser-v1.mp4');
+    sprite(rp, join(mediaOut, 'teaser-v1.jpg'), 84);
+    renders.push({ file: 'teaser-v1.mp4', sha256: sha256File(rp), frames: 84, timeline: 'teaser-v1.otio', preview: 'racing/teaser-v1.jpg', renderedBy: 'tools/make_teaser.py (synthetic)' });
+    reports.push(mediaReport(rp, createdAt));
+  }
   const bundle = {
     schema: 'cutrecall.sample/1',
     id: 'sample-livery-reveal',
@@ -77,6 +87,9 @@ function buildRacing() {
       ...extra[d.id],
     })),
     renders,
+    pendingDeliveries: existsSync(join(teaserDir, 'teaser-v1.otio'))
+      ? [{ id: 'teaser', label: 'Teaser', timeline: 'teaser-v1.otio', publishAt: '2026-12-20T17:40:00+05:30', owner: people.producer, editor: { name: 'Ravi Iyer', role: 'Editor, teaser' }, render: 'teaser-v1.mp4', region: 'IN', outlet: 'x' }]
+      : [],
     restrictions: [
       {
         id: p.id,

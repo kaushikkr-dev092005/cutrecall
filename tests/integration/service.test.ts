@@ -26,7 +26,7 @@ describe('storage and concurrency', () => {
     const s = await svc.currentCampaign(deps);
     expect(s!.revision).toBe(saved.revision);
     expect(s!.digest).toBe(saved.digest);
-    expect(s!.campaign.mediaReports.length).toBe(9);
+    expect(s!.campaign.mediaReports.length).toBe(10);
   });
 
   it('rejects a save based on an old revision', async () => {

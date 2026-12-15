@@ -106,7 +106,7 @@ export interface Delivery {
   readonly outlet: string;
   readonly owner?: Person;
   readonly editor?: Person;
-  readonly jira?: { readonly key: string; readonly id?: string };
+  readonly jira?: { readonly key: string; readonly id?: string; readonly source?: WorkLink['source']; readonly removed?: boolean };
   readonly render?: RenderBinding;
   /** Latest instant a reschedule may move to. Absent means the time is fixed. */
   readonly latestPublishAt?: string;
@@ -256,6 +256,8 @@ export interface Campaign {
   readonly approvals: readonly Approval[];
   readonly costModel: CostModel;
   readonly campaignIssueKey?: string;
+  /** Catalogued deliveries that join the analysis only when a Jira link connects them to the campaign. */
+  readonly pendingDeliveries?: readonly Delivery[];
   readonly notes?: readonly string[];
 }
 

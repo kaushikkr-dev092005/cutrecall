@@ -17,6 +17,7 @@ import {
   solveCover,
   traceEdit,
   union,
+  timecode,
   type Campaign,
   type CoverItem,
   type EditRevision,
@@ -90,6 +91,15 @@ describe('rational rates and time', () => {
 
   it('sha256 matches a known vector', () => {
     expect(sha256Text('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+
+  it('drop-frame display skips labels, not frames', () => {
+    const r = rat(30000, 1001);
+    expect(timecode(1799, r, { dropFrame: true })).toBe('00:00:59;29');
+    expect(timecode(1800, r, { dropFrame: true })).toBe('00:01:00;02');
+    expect(timecode(17982, r, { dropFrame: true })).toBe('00:10:00;00');
+    expect(timecode(1800, r)).toBe('00:01:00:00');
+    expect(timecode(252, rat(24))).toBe('00:00:10:12');
   });
 });
 

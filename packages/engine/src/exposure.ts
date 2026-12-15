@@ -14,6 +14,9 @@ export interface PathStep {
   readonly sharedEditId?: string;
   /** Set when this step enters a re-imported render. */
   readonly viaArtifact?: { readonly artifactId: string; readonly sha256: string };
+  /** Set by resolveFrame: the frame in this edit and the child frame it samples. */
+  readonly outFrame?: number;
+  readonly childFrame?: number;
 }
 
 export interface Hit {
@@ -147,8 +150,10 @@ export function reviewItems(ix: CampaignIndex, k: string, memo = new Map<string,
   if (!e || active.has(k)) return [];
   active.add(k);
   const out: ReviewHit[] = [];
+  const audioMatters = ix.campaign.restrictions.some((r) => r.media && r.media !== 'picture');
   for (const p of e.placements) {
     if (!p.enabled) continue;
+    if (p.track.kind === 'audio' && !audioMatters) continue;
     const res = ix.resolve(p.child);
     if (res.kind === 'missing') out.push({ path: [step(e, p)], span: p.parentSpan, issue: res.issue });
     else if (res.kind === 'edit') {
@@ -182,7 +187,7 @@ export function resolveFrame(ix: CampaignIndex, k: string, f: number, depth = 0)
   const local = childFrameAt(top.mapping, f - top.parentSpan.start);
   const res = ix.resolve(top.child);
   const via = res.kind === 'edit' && res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
-  const here = step(e, top, via);
+  const here: PathStep = { ...step(e, top, via), outFrame: f, ...(local !== null ? { childFrame: local } : {}) };
   if (local === null) return { kind: 'unknown', reason: describeMapping(top.mapping), path: [here] };
   if (res.kind === 'asset') return { kind: 'asset', asset: assetKey(res.asset), frame: local, path: [here] };
   if (res.kind === 'missing') return { kind: 'unknown', reason: res.issue.message, path: [here] };

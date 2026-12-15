@@ -1,0 +1,369 @@
+{
+ "assets": [
+  {
+   "id": "ferry_a",
+   "revision": 1,
+   "label": "Cam A \u00c2\u00b7 harbour ferry",
+   "path": "media/ferry_a.mp4",
+   "frames": 480,
+   "rate": [
+    24000,
+    1001
+   ]
+  },
+  {
+   "id": "ferry_alt",
+   "revision": 1,
+   "label": "Cam A alt \u00c2\u00b7 clean take",
+   "path": "media/ferry_alt.mp4",
+   "frames": 480,
+   "rate": [
+    24000,
+    1001
+   ]
+  },
+  {
+   "id": "interview_b",
+   "revision": 1,
+   "label": "Cam B \u00c2\u00b7 interview",
+   "path": "media/interview_b.mp4",
+   "frames": 360,
+   "rate": [
+    24000,
+    1001
+   ]
+  },
+  {
+   "id": "archive_c",
+   "revision": 1,
+   "label": "Archive 1987 reel",
+   "path": "media/archive_c.mp4",
+   "frames": 240,
+   "rate": [
+    24000,
+    1001
+   ]
+  }
+ ],
+ "timelines": [
+  {
+   "path": "timelines/doc-v1.otio",
+   "editId": "documentary",
+   "revision": 1,
+   "label": "doc-v1"
+  },
+  {
+   "path": "timelines/doc-v2.otio",
+   "editId": "documentary",
+   "revision": 2,
+   "label": "doc-v2"
+  },
+  {
+   "path": "timelines/trailer-v1.otio",
+   "editId": "trailer",
+   "revision": 1,
+   "label": "trailer-v1"
+  },
+  {
+   "path": "timelines/short-v1.otio",
+   "editId": "short",
+   "revision": 1,
+   "label": "short-v1"
+  },
+  {
+   "path": "timelines/reel-v1.otio",
+   "editId": "reel",
+   "revision": 1,
+   "label": "reel-v1"
+  },
+  {
+   "path": "timelines/insta-v1.otio",
+   "editId": "insta",
+   "revision": 1,
+   "label": "insta-v1"
+  },
+  {
+   "path": "timelines/regional-v1.otio",
+   "editId": "regional",
+   "revision": 1,
+   "label": "regional-v1"
+  },
+  {
+   "path": "timelines/sponsor-v1.otio",
+   "editId": "sponsor",
+   "revision": 1,
+   "label": "sponsor-v1"
+  }
+ ],
+ "renders": [
+  {
+   "path": "exports/doc-v1.mp4",
+   "timeline": "timelines/doc-v1.otio",
+   "frames": 360,
+   "parents": [],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/doc-v2.mp4",
+   "timeline": "timelines/doc-v2.otio",
+   "frames": 360,
+   "parents": [],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/trailer-v1.mp4",
+   "timeline": "timelines/trailer-v1.otio",
+   "frames": 108,
+   "parents": [
+    "doc-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/short-v1.mp4",
+   "timeline": "timelines/short-v1.otio",
+   "frames": 84,
+   "parents": [
+    "doc-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/reel-v1.mp4",
+   "timeline": "timelines/reel-v1.otio",
+   "frames": 72,
+   "parents": [
+    "doc-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/insta-v1.mp4",
+   "timeline": "timelines/insta-v1.otio",
+   "frames": 40,
+   "parents": [
+    "trailer-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/regional-v1.mp4",
+   "timeline": "timelines/regional-v1.otio",
+   "frames": 72,
+   "parents": [
+    "trailer-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  },
+  {
+   "path": "exports/sponsor-v1.mp4",
+   "timeline": "timelines/sponsor-v1.otio",
+   "frames": 82,
+   "parents": [
+    "trailer-v1.mp4"
+   ],
+   "renderedBy": "tools/make_documentary.py independent OTIO renderer"
+  }
+ ],
+ "bundle": {
+  "id": "sample-harbour-lights",
+  "label": "Sample \u00c2\u00b7 Harbour Lights documentary",
+  "synthetic": true,
+  "provenance": "Synthetic media authored and rendered by tools/make_documentary.py with the official OpenTimelineIO library. Independent of the racing kit and of the CutRecall engine. People are fictional.",
+  "zone": "Europe/London",
+  "deliveries": [
+   {
+    "id": "documentary",
+    "label": "Documentary (broadcast)",
+    "timeline": "doc-v2.otio",
+    "publishAt": "2026-12-22T20:00:00+00:00",
+    "region": "GB",
+    "outlet": "broadcast",
+    "editor": {
+     "name": "Kofi Mensah",
+     "role": "Documentary editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "doc-v2.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "trailer",
+    "label": "Official trailer",
+    "timeline": "trailer-v1.otio",
+    "publishAt": "2026-12-21T12:00:00+00:00",
+    "region": "GB",
+    "outlet": "youtube",
+    "editor": {
+     "name": "Tom Reyes",
+     "role": "Trailer editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "trailer-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "short",
+    "label": "YouTube Short",
+    "timeline": "short-v1.otio",
+    "publishAt": "2026-12-21T15:00:00+00:00",
+    "region": "GB",
+    "outlet": "youtube",
+    "editor": {
+     "name": "In\u00c3\u00aas Duarte",
+     "role": "Social editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "short-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "reel",
+    "label": "Behind-the-scenes reel",
+    "timeline": "reel-v1.otio",
+    "publishAt": "2026-12-22T09:00:00+00:00",
+    "region": "GB",
+    "outlet": "web",
+    "editor": {
+     "name": "In\u00c3\u00aas Duarte",
+     "role": "Social editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "reel-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "insta",
+    "label": "Instagram ad",
+    "timeline": "insta-v1.otio",
+    "publishAt": "2026-12-21T18:00:00+00:00",
+    "region": "GB",
+    "outlet": "instagram",
+    "editor": {
+     "name": "In\u00c3\u00aas Duarte",
+     "role": "Social editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "insta-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "regional",
+    "label": "Regional campaign",
+    "timeline": "regional-v1.otio",
+    "publishAt": "2026-12-21T19:00:00+00:00",
+    "region": "IE",
+    "outlet": "broadcast",
+    "editor": {
+     "name": "Tom Reyes",
+     "role": "Trailer editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "regional-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   },
+   {
+    "id": "sponsor",
+    "label": "Sponsor campaign",
+    "timeline": "sponsor-v1.otio",
+    "publishAt": "2026-12-22T08:00:00+00:00",
+    "region": "GB",
+    "outlet": "web",
+    "editor": {
+     "name": "Tom Reyes",
+     "role": "Trailer editor"
+    },
+    "owner": {
+     "name": "Maya Okafor",
+     "role": "Series producer"
+    },
+    "render": "sponsor-v1.mp4",
+    "approvedBy": {
+     "name": "Hannah Brooks",
+     "role": "Clearances"
+    }
+   }
+  ],
+  "restrictions": [
+   {
+    "id": "consent-3",
+    "revision": 1,
+    "label": "Consent withdrawn",
+    "asset": {
+     "id": "ferry_a",
+     "revision": 1
+    },
+    "span": {
+     "start": 300,
+     "end": 324
+    },
+    "reason": "A bystander visible in Cam A frames 300\u00e2\u20ac\u201c323 withdrew consent. The documentary was re-cut; every derived export must be checked (sample policy).",
+    "authority": "Clearances (fictional)",
+    "evidence": {
+     "kind": "sample",
+     "ref": "fixtures/documentary/project.json#restriction",
+     "revision": "1"
+    },
+    "confirmedBy": "Hannah Brooks"
+   }
+  ],
+  "alternates": [
+   {
+    "for": {
+     "id": "ferry_a",
+     "revision": 1
+    },
+    "asset": {
+     "id": "ferry_alt",
+     "revision": 1
+    },
+    "note": "clean take of the same ferry move",
+    "approvedBy": "Hannah Brooks"
+   }
+  ],
+  "costModel": {
+   "reExport": 1
+  },
+  "availableImports": [],
+  "notes": [
+   "23.976 fps (24000/1001). Timelines start at 01:00:00:00 for display only.",
+   "Every render was produced by an independent Python renderer from the OTIO files with the official library."
+  ]
+ }
+}

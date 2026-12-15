@@ -187,6 +187,8 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
   const violations = findings.filter((f) => f.policy.applies);
   const outsidePolicy = findings.filter((f) => !f.policy.applies);
   const reviews: ReviewFinding[] = reviewItems(ix, k).map((r) => ({ deliveryId: d.id, ...r }));
+  if (d.jira?.removed)
+    reviews.push({ deliveryId: d.id, path: [], span: { start: 0, end: 0 }, issue: { code: 'identity-unresolved', subject: d.jira.key, message: `Jira link ${d.jira.key} was removed from the campaign; reconcile before clearing` } });
   const exactViolations = violations.filter((f) => f.certainty === 'exact');
   const uncertainViolations = violations.filter((f) => f.certainty !== 'exact');
   const affectedSpans = union(violations.flatMap((f) => f.outputSpans));
@@ -299,7 +301,7 @@ function collectAssets(ix: CampaignIndex, k: string, out: Set<string>, seen: Set
 export function pathSummary(path: readonly PathStep[]): string {
   return path
     .map((s) => `${s.editKey.split('@')[0]}${s.viaArtifact ? ` (render ${s.viaArtifact.artifactId})` : ''} ${s.track}:${s.label}`)
-    .join(' → ');
+    .join(' â†’ ');
 }
 
 /**

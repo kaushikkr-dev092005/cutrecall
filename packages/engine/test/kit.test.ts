@@ -8,6 +8,8 @@ import {
   attachRender,
   decodedSourceSpans,
   importBundledTimeline,
+  linkDelivery,
+  markLinkRemoved,
   planRepairs,
   setDeliveryEdit,
   setPublishAt,
@@ -104,6 +106,32 @@ describe('reference fixture, reproduced from OTIO inputs', () => {
         expect(plan.solve.cost, cs.id).toBe(cs.minimumEditCost);
       }
     }
+  });
+});
+
+describe('a Jira relationship changes the decision', () => {
+  it('linking the teaser work item adds a delivery, its editor and raises the minimum repair cost', () => {
+    const c = racing().campaign;
+    expect(c.pendingDeliveries!.map((d) => d.id)).toEqual(['teaser']);
+    const before = planRepairs(c);
+    const linked = linkDelivery(c, 'teaser', 'LIV-5', 'teamwork-graph');
+    const a = analyzeCampaign(linked);
+    const teaser = a.deliveries.find((d) => d.delivery.id === 'teaser')!;
+    expect(teaser.status).toBe('hold');
+    expect(teaser.affectedSpans).toEqual([{ start: 40, end: 52 }]);
+    expect(teaser.nextOwner!.name).toBe('Ravi Iyer');
+    const after = planRepairs(linked, {}, a);
+    expect(before.solve.cost).toBe(3);
+    expect(after.solve.cost).toBe(5);
+    expect(after.chosen.some((x) => x.deliveries.includes('teaser'))).toBe(true);
+  });
+
+  it('removing the link opens reconciliation instead of clearing', () => {
+    const linked = linkDelivery(racing().campaign, 'teaser', 'LIV-5', 'teamwork-graph');
+    const removed = markLinkRemoved(setRestrictionSpan(linked, 'embargo-7', 0, 1), 'LIV-5');
+    const t = analyzeCampaign(removed).deliveries.find((d) => d.delivery.id === 'teaser')!;
+    expect(t.status).toBe('review-required');
+    expect(t.reasons.join(' ')).toMatch(/reconcile/);
   });
 });
 

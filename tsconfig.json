@@ -17,5 +17,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["packages/engine/src", "packages/engine/test", "backend", "tools", "tests", "e2e", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["packages/engine/src", "packages/engine/test", "backend", "tools", "tests", "e2e", "vitest.config.mts", "playwright.config.ts"]
 }
