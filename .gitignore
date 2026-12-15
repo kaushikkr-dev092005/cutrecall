@@ -1,0 +1,13 @@
+node_modules/
+.tools/
+dist/
+static/workbench/build/
+coverage/
+test-results/
+playwright-report/
+.forge/
+*.log
+.env
+.env.*
+src/index.js
+tmp/

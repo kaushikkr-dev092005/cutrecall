@@ -1,0 +1,19 @@
+{
+  "notation": "Output ranges are zero-based and half-open. Cases measure pre-embargo violations only. Empty means no timing violation, never automatic approval.",
+  "cases": [
+    {"id":"opening","endExclusive":252,"blockedOutputRanges":{"launch":[204,216],"short":[60,72]},"minimumEditCost":3},
+    {"id":"one-more-frame","endExclusive":253,"blockedOutputRanges":{"launch":[204,217],"short":[60,73],"bumper":[24,25]},"minimumEditCost":4},
+    {"id":"one-frame-only","endExclusive":241,"blockedOutputRanges":{"launch":[204,205],"short":[60,61]}},
+    {"id":"shared-only","endExclusive":253,"versions":{"launch":"v2","short":"v2"},"blockedOutputRanges":{"bumper":[24,25]}},
+    {"id":"all-revised","endExclusive":253,"versions":{"launch":"v2","short":"v2","bumper":"v2"},"blockedOutputRanges":{}},
+    {"id":"at-lift","endExclusive":252,"publishAt":{"launch":"2026-12-20T18:00:00+05:30"},"blockedOutputRanges":{"short":[60,72]}},
+    {"id":"earlier-bts","endExclusive":252,"publishAt":{"bts":"2026-12-20T12:29:59Z"},"blockedOutputRanges":{"launch":[204,216],"short":[60,72],"bts":[108,120]}},
+    {"id":"reopen-after-extension","endExclusive":254,"versions":{"launch":"v2","short":"v2","bumper":"v2"},"blockedOutputRanges":{"bumper":[24,25]}}
+  ],
+  "manualChallenges": [
+    "Pair launch-v2.otio with launch-v1.mp4 and require a stale-export warning.",
+    "Remove the cam07 identity and require review, never an automatic pass.",
+    "Silently changing a delivery time during approval must invalidate the stale action.",
+    "Randomize labels, IDs and clip order. An independent fixture must still work."
+  ]
+}

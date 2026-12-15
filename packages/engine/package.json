@@ -1,0 +1,9 @@
+{
+  "name": "@cutrecall/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure temporal analysis for CutRecall. No Forge, DOM or Node APIs.",
+  "exports": { ".": "./src/index.ts" },
+  "sideEffects": false
+}

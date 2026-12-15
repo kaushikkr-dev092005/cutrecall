@@ -1,0 +1,45 @@
+{
+  "name": "cutrecall",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CutRecall: frame-exact footage recall, repair planning and export verification for Jira (Atlassian Forge).",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/engine",
+    "static/workbench"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json && npm run check --workspace @cutrecall/workbench",
+    "test": "npm run test:engine && npm run test:integration",
+    "test:engine": "vitest run --project engine",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "playwright test",
+    "benchmark": "node tools/benchmark.mts",
+    "build": "npm run build:samples && npm run build:backend && npm run build --workspace @cutrecall/workbench",
+    "build:samples": "node tools/build-samples.mts",
+    "build:backend": "esbuild backend/index.ts --bundle --platform=node --format=cjs --target=node22 --external:@forge/* --outfile=src/index.js --legal-comments=none",
+    "verify:offline": "node tools/verify-offline.mts",
+    "verify:media": "node tools/media-helper/cli.mts verify-samples",
+    "verify:kit": "cd kit && python verify_kit.py",
+    "lint:forge": "forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/resolver": "^2.0.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.18.0",
+    "esbuild": "^0.28.0",
+    "fast-check": "^4.11.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

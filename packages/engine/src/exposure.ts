@@ -1,0 +1,191 @@
+import type { CampaignIndex, LineageIssue } from './graph.ts';
+import { assetKey, editKey, type Certainty, type EditRevision, type Placement, type Restriction } from './model.ts';
+import { childFrameAt, childRangeOf, describeMapping, mapChildSpanToParent } from './mapping.ts';
+import { type Span, intersect, subtract, union, contains } from './interval.ts';
+import { digestOf } from './hash.ts';
+
+export interface PathStep {
+  readonly editKey: string;
+  readonly occurrenceId: string;
+  readonly label: string;
+  readonly track: string;
+  readonly parentSpan: Span;
+  readonly mapping: string;
+  readonly sharedEditId?: string;
+  /** Set when this step enters a re-imported render. */
+  readonly viaArtifact?: { readonly artifactId: string; readonly sha256: string };
+}
+
+export interface Hit {
+  readonly path: readonly PathStep[];
+  /** Output frames in the coordinates of the edit the hit was computed for. */
+  readonly span: Span;
+  readonly certainty: Certainty;
+  readonly notes: readonly string[];
+}
+
+export interface ReviewHit {
+  readonly path: readonly PathStep[];
+  readonly span: Span;
+  readonly issue: LineageIssue;
+}
+
+const rank: Record<Certainty, number> = { exact: 0, occluded: 1, uncertain: 2 };
+export const worst = (a: Certainty, b: Certainty): Certainty => (rank[a] >= rank[b] ? a : b);
+
+function step(e: EditRevision, p: Placement, via?: PathStep['viaArtifact']): PathStep {
+  return {
+    editKey: editKey(e),
+    occurrenceId: p.occurrenceId,
+    label: p.label,
+    track: p.track.name,
+    parentSpan: p.parentSpan,
+    mapping: describeMapping(p.mapping),
+    ...(p.sharedEditId ? { sharedEditId: p.sharedEditId } : {}),
+    ...(via ? { viaArtifact: via } : {}),
+  };
+}
+
+const relevant = (p: Placement, r: Restriction): boolean =>
+  p.enabled && (r.media === 'any' || p.track.kind === ((r.media ?? 'picture') === 'picture' ? 'video' : 'audio'));
+
+/**
+ * Optional cache keyed by the deep digest of an edit and the restriction digest.
+ * Unchanged branches reuse results when another branch is edited.
+ */
+export class ExposureCache {
+  readonly hits = new Map<string, Hit[]>();
+  stats = { hits: 0, misses: 0 };
+}
+
+/** All exposures of `r` inside edit `k`, in k's output coordinates. Cycles are skipped and reported by the index. */
+export function traceEdit(ix: CampaignIndex, r: Restriction, k: string, cache?: ExposureCache, memo = new Map<string, Hit[]>(), active = new Set<string>()): Hit[] {
+  const done = memo.get(k);
+  if (done) return done;
+  const e = ix.edit(k);
+  if (!e || active.has(k)) return [];
+  const cacheKey = cache ? `${ix.deepDigest(k)}|${digestOf(r)}` : '';
+  if (cache) {
+    const c = cache.hits.get(cacheKey);
+    if (c) {
+      cache.stats.hits++;
+      memo.set(k, c);
+      return c;
+    }
+    cache.stats.misses++;
+  }
+  active.add(k);
+  const target = assetKey(r.asset);
+  const raw: { hit: Hit; placement: Placement }[] = [];
+  for (const p of e.placements) {
+    if (!relevant(p, r)) continue;
+    const res = ix.resolve(p.child);
+    if (res.kind === 'asset') {
+      if (assetKey(res.asset) === target) {
+        const s = mapChildSpanToParent(p, r.span);
+        if (s)
+          raw.push({
+            placement: p,
+            hit: { path: [step(e, p)], span: s, certainty: p.mapping.kind === 'unknown' ? 'uncertain' : p.certainty, notes: p.mapping.kind === 'unknown' ? [p.mapping.reason] : [] },
+          });
+      } else if (res.asset.id === r.asset.id) {
+        // Same asset, different media revision: frame correspondence is not established.
+        const range = childRangeOf(p);
+        if (!range || intersect(range, r.span))
+          raw.push({
+            placement: p,
+            hit: { path: [step(e, p)], span: p.parentSpan, certainty: 'uncertain', notes: [`uses ${assetKey(res.asset)}, restriction names ${target}`] },
+          });
+      }
+    } else if (res.kind === 'edit') {
+      const via = res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
+      for (const ch of traceEdit(ix, r, editKey(res.edit), cache, memo, active)) {
+        const s = mapChildSpanToParent(p, ch.span);
+        if (!s) continue;
+        raw.push({
+          placement: p,
+          hit: {
+            path: [step(e, p, via), ...ch.path],
+            span: s,
+            certainty: worst(worst(ch.certainty, p.certainty), p.mapping.kind === 'unknown' ? 'uncertain' : 'exact'),
+            notes: ch.notes,
+          },
+        });
+      }
+    }
+  }
+  active.delete(k);
+  const out = raw.flatMap(({ hit, placement }) => applyOcclusion(e, placement, hit));
+  memo.set(k, out);
+  if (cache) cache.hits.set(cacheKey, out);
+  return out;
+}
+
+/** Split a hit where a higher enabled video track covers it. Covered frames become 'occluded', never clean. */
+function applyOcclusion(e: EditRevision, p: Placement, h: Hit): Hit[] {
+  if (p.track.kind !== 'video') return [h];
+  const covers = union(
+    e.placements
+      .filter((q) => q.enabled && q.track.kind === 'video' && q.track.index > p.track.index)
+      .map((q) => intersect(q.parentSpan, h.span))
+      .filter((s): s is Span => !!s),
+  );
+  if (!covers.length) return [h];
+  let visible: Span[] = [h.span];
+  for (const c of covers) visible = visible.flatMap((v) => subtract(v, c));
+  return [
+    ...visible.map((span) => ({ ...h, span })),
+    ...covers.map((span) => ({ ...h, span, certainty: worst(h.certainty, 'occluded'), notes: [...h.notes, 'covered by a higher video track'] })),
+  ];
+}
+
+/** Unresolved identities and broken lineage anywhere under edit k, mapped to k's output frames. */
+export function reviewItems(ix: CampaignIndex, k: string, memo = new Map<string, ReviewHit[]>(), active = new Set<string>()): ReviewHit[] {
+  const done = memo.get(k);
+  if (done) return done;
+  const e = ix.edit(k);
+  if (!e || active.has(k)) return [];
+  active.add(k);
+  const out: ReviewHit[] = [];
+  for (const p of e.placements) {
+    if (!p.enabled) continue;
+    const res = ix.resolve(p.child);
+    if (res.kind === 'missing') out.push({ path: [step(e, p)], span: p.parentSpan, issue: res.issue });
+    else if (res.kind === 'edit') {
+      const via = res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
+      for (const ch of reviewItems(ix, editKey(res.edit), memo, active)) {
+        const s = mapChildSpanToParent(p, ch.span);
+        if (s) out.push({ path: [step(e, p, via), ...ch.path], span: s, issue: ch.issue });
+      }
+    }
+  }
+  if (ix.isCyclic(k)) out.push({ path: [], span: { start: 0, end: e.duration }, issue: { code: 'lineage-cycle', subject: k, message: `${k} is part of a composition cycle` } });
+  active.delete(k);
+  memo.set(k, out);
+  return out;
+}
+
+export type FrameTrace =
+  | { readonly kind: 'asset'; readonly asset: string; readonly frame: number; readonly path: readonly PathStep[] }
+  | { readonly kind: 'gap'; readonly path: readonly PathStep[] }
+  | { readonly kind: 'unknown'; readonly reason: string; readonly path: readonly PathStep[] };
+
+/** What the top-most enabled video layer shows at output frame `f` of edit k, followed to the camera frame. */
+export function resolveFrame(ix: CampaignIndex, k: string, f: number, depth = 0): FrameTrace {
+  const e = ix.edit(k);
+  if (!e) return { kind: 'unknown', reason: `edit ${k} missing`, path: [] };
+  if (depth > 64) return { kind: 'unknown', reason: 'nesting too deep', path: [] };
+  const top = e.placements
+    .filter((p) => p.enabled && p.track.kind === 'video' && contains(p.parentSpan, f))
+    .sort((a, b) => b.track.index - a.track.index)[0];
+  if (!top) return { kind: 'gap', path: [] };
+  const local = childFrameAt(top.mapping, f - top.parentSpan.start);
+  const res = ix.resolve(top.child);
+  const via = res.kind === 'edit' && res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
+  const here = step(e, top, via);
+  if (local === null) return { kind: 'unknown', reason: describeMapping(top.mapping), path: [here] };
+  if (res.kind === 'asset') return { kind: 'asset', asset: assetKey(res.asset), frame: local, path: [here] };
+  if (res.kind === 'missing') return { kind: 'unknown', reason: res.issue.message, path: [here] };
+  const inner = resolveFrame(ix, editKey(res.edit), local, depth + 1);
+  return { ...inner, path: [here, ...inner.path] } as FrameTrace;
+}

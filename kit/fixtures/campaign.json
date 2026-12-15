@@ -1,0 +1,141 @@
+{
+  "schema": "cutrecall.reference/1",
+  "synthetic": true,
+  "timeZone": "Asia/Kolkata",
+  "rate": [
+    24,
+    1
+  ],
+  "convention": "zero-based half-open frames",
+  "policy": {
+    "id": "embargo-7",
+    "revision": 1,
+    "assetId": "cam07",
+    "assetRevision": 1,
+    "source": [
+      240,
+      252
+    ],
+    "restrictedBefore": "2026-12-20T18:00:00+05:30"
+  },
+  "media": [
+    {
+      "id": "cam07",
+      "revision": 1,
+      "path": "media/cam07.mp4",
+      "sha256": "401d1f1ba4e50f31fd04a24b6d87bdb7507c0e9ea01de8126a648a6cfcf5f509",
+      "frames": 336,
+      "fps": 24
+    },
+    {
+      "id": "alt02",
+      "revision": 1,
+      "path": "media/alt02.mp4",
+      "sha256": "641a5243e82761bc14df7d12bce2d399b82c3c56b658098539f543ff621efe44",
+      "frames": 336,
+      "fps": 24
+    }
+  ],
+  "deliveries": [
+    {
+      "id": "launch",
+      "name": "Launch film",
+      "publishAt": "2026-12-20T17:30:00+05:30",
+      "v1": {
+        "timeline": "timelines/launch-v1.otio",
+        "timelineSha256": "e9b33e51dc1630c3df2ea82891fc1bb1737f15abbcd84de955bcae2efd927eee",
+        "render": "exports/launch-v1.mp4",
+        "renderSha256": "576d5f0645ba735b3d0ea057aa784645f029740d99920f69e5dfa031e219735b",
+        "frames": 240
+      },
+      "v2": {
+        "timeline": "timelines/launch-v2.otio",
+        "timelineSha256": "6224c0eec1dc451a3c470384fe91f0b4bb3baad340b496d14e2bbf5e6cb7c8a7",
+        "render": "exports/launch-v2.mp4",
+        "renderSha256": "96bbd97924f8eccd66b2e54a0bd180cd747c600b304510a8f3075eeda12eb9d9",
+        "frames": 240
+      }
+    },
+    {
+      "id": "short",
+      "name": "Vertical short",
+      "publishAt": "2026-12-20T17:45:00+05:30",
+      "v1": {
+        "timeline": "timelines/short-v1.otio",
+        "timelineSha256": "c83bfde991a7a792108ed368613a55e77a8fd1e4048d69f4c6da905f38c5fe8a",
+        "render": "exports/short-v1.mp4",
+        "renderSha256": "197473f0effbf4efc5dc8b871a667bd98f52b5a2fb5336983ab5be709a25ae78",
+        "frames": 96
+      },
+      "v2": {
+        "timeline": "timelines/short-v2.otio",
+        "timelineSha256": "3b76218e2a9d1f13faabbbba0a38f1d9fd4549542f6a780135ff6eb22c8598a8",
+        "render": "exports/short-v2.mp4",
+        "renderSha256": "eaa395ff4e5ca2b8929b236070a7fc08679ca52fcdc2a6092efb676abdeb11d0",
+        "frames": 96
+      }
+    },
+    {
+      "id": "bumper",
+      "name": "Sponsor bumper",
+      "publishAt": "2026-12-20T17:55:00+05:30",
+      "v1": {
+        "timeline": "timelines/bumper-v1.otio",
+        "timelineSha256": "782dba5f89328dc6073b691428c1ca0ee412404ad18e2e066eecbe0ac53bc252",
+        "render": "exports/bumper-v1.mp4",
+        "renderSha256": "6df193f28a030abea04a5c1e137912c8749f23008805697e19b5b7f0eb76de56",
+        "frames": 72
+      },
+      "v2": {
+        "timeline": "timelines/bumper-v2.otio",
+        "timelineSha256": "0a169f0fe7c493f2eb6a76f3d40f71104835e82f231d2982faa6c423eef1bf10",
+        "render": "exports/bumper-v2.mp4",
+        "renderSha256": "ee29bfd02917f0bb40e3b7c3f9d34fbc7aaf742301fa1793a45d31e326d50771",
+        "frames": 72
+      }
+    },
+    {
+      "id": "bts",
+      "name": "Behind the scenes",
+      "publishAt": "2026-12-20T18:15:00+05:30",
+      "v1": {
+        "timeline": "timelines/bts-v1.otio",
+        "timelineSha256": "aa1c4863cf4ad7cf12243b15936137eb0b68b94e4e7235d8671ece32b7deed64",
+        "render": "exports/bts-v1.mp4",
+        "renderSha256": "5a31e27232ff3cd08f2712350384227a2306cba0cf8fa75863ba9bdf64de6137",
+        "frames": 144
+      }
+    }
+  ],
+  "repairOptions": [
+    {
+      "id": "shared",
+      "targets": [
+        "launch",
+        "short"
+      ],
+      "cost": 3
+    },
+    {
+      "id": "individual-launch",
+      "targets": [
+        "launch"
+      ],
+      "cost": 2
+    },
+    {
+      "id": "individual-short",
+      "targets": [
+        "short"
+      ],
+      "cost": 2
+    },
+    {
+      "id": "bumper-slip",
+      "targets": [
+        "bumper"
+      ],
+      "cost": 1
+    }
+  ]
+}
