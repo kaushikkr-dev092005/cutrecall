@@ -1,0 +1,88 @@
+import type { Ctx, GraphPort, JiraPort, JiraProject, Kv } from '../../backend/ports.ts';
+
+export class MemKv implements Kv {
+  readonly map = new Map<string, unknown>();
+  async get<T>(k: string) {
+    const v = this.map.get(k);
+    return v === undefined ? undefined : (structuredClone(v) as T);
+  }
+  async set<T>(k: string, v: T) {
+    this.map.set(k, structuredClone(v));
+  }
+  async setIfAbsent<T>(k: string, v: T) {
+    if (this.map.has(k)) return false;
+    this.map.set(k, structuredClone(v));
+    return true;
+  }
+  async delete(k: string) {
+    this.map.delete(k);
+  }
+}
+
+export interface FakeIssue {
+  id: string;
+  key: string;
+  fields: Record<string, unknown>;
+}
+
+/** In-memory Jira with failure injection. Contract test only; proves nothing about the live platform. */
+export class FakeJira implements JiraPort {
+  issues: FakeIssue[] = [];
+  links: { type: string; inward: string; outward: string }[] = [];
+  creates = 0;
+  /** Throw after the issue is created, simulating a timeout whose write succeeded. */
+  timeoutAfterCreate = new Set<number>();
+  failCreate = new Set<number>();
+  /** Search lags behind writes by this many calls (eventual consistency). */
+  searchLag = 0;
+  private searchCalls = 0;
+  denyProjects = false;
+  readonly project: JiraProject;
+  constructor(project: JiraProject = { id: '1', key: 'LIV', name: 'Livery test', issueTypes: [{ id: '10001', name: 'Task', subtask: false, fields: ['summary', 'description', 'labels', 'assignee'], required: ['summary', 'project', 'issuetype'] }] }) {
+    this.project = project;
+  }
+  async myself() {
+    return { accountId: 'acc-1', displayName: 'Tester' };
+  }
+  async projects() {
+    if (this.denyProjects) return [];
+    return [this.project];
+  }
+  async issue(key: string) {
+    const i = this.issues.find((x) => x.key === key);
+    return i ? { id: i.id, key: i.key, summary: String(i.fields['summary'] ?? '') } : key.startsWith('LIV-') && Number(key.slice(4)) < 100 ? { id: String(1000 + Number(key.slice(4))), key } : null;
+  }
+  async searchToken(_p: string, token: string) {
+    if (this.searchCalls++ < this.searchLag) return [];
+    return this.issues.filter((i) => String(i.fields['summary']).includes(token) || ((i.fields['labels'] as string[]) ?? []).includes(token)).map((i) => i.key);
+  }
+  async create(fields: Record<string, unknown>) {
+    const n = ++this.creates;
+    if (this.failCreate.has(n)) throw new Error('HTTP 500 from fake Jira');
+    const issue = { id: String(5000 + this.issues.length), key: `LIV-${100 + this.issues.length}`, fields };
+    this.issues.push(issue);
+    if (this.timeoutAfterCreate.has(n)) throw new Error('network timeout after request was sent');
+    return { id: issue.id, key: issue.key };
+  }
+  async linkTypes() {
+    return [{ id: '1', name: 'Relates' }];
+  }
+  async link(type: string, inward: string, outward: string) {
+    this.links.push({ type, inward, outward });
+  }
+  async assignable() {
+    return [];
+  }
+}
+
+export class FakeGraph implements GraphPort {
+  items: { ari: string; key: string; summary?: string }[] = [];
+  async echo() {
+    return { ok: true, raw: { data: { echo: 'cutrecall' } } };
+  }
+  async hierarchy() {
+    return { items: this.items, raw: {}, errors: [] };
+  }
+}
+
+export const ctx = (accountId = 'acc-1'): Ctx => ({ accountId, cloudId: 'cloud-1', installation: 'inst-1', now: () => '2026-12-20T10:00:00Z', correlationId: 'corr-1' });

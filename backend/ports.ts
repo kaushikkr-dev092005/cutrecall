@@ -1,0 +1,58 @@
+/** Interfaces the service depends on. Forge implementations live in forge.ts; tests use fakes. */
+
+export interface Kv {
+  get<T>(key: string): Promise<T | undefined>;
+  set<T>(key: string, value: T): Promise<void>;
+  /** Resolves false if the key already exists. */
+  setIfAbsent<T>(key: string, value: T): Promise<boolean>;
+  delete(key: string): Promise<void>;
+}
+
+export interface JiraIssueRef {
+  readonly id: string;
+  readonly key: string;
+  readonly summary?: string;
+  readonly status?: string;
+  readonly assignee?: string;
+}
+
+export interface JiraProject {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+  readonly issueTypes: readonly { readonly id: string; readonly name: string; readonly subtask: boolean; readonly fields: readonly string[]; readonly required: readonly string[] }[];
+}
+
+export interface JiraPort {
+  myself(): Promise<{ accountId: string; displayName: string }>;
+  projects(): Promise<JiraProject[]>;
+  issue(key: string): Promise<JiraIssueRef | null>;
+  searchToken(projectKey: string, token: string): Promise<string[]>;
+  create(fields: Record<string, unknown>): Promise<{ id: string; key: string }>;
+  linkTypes(): Promise<{ id: string; name: string }[]>;
+  link(type: string, inward: string, outward: string): Promise<void>;
+  assignable(projectKey: string, query: string): Promise<{ accountId: string; displayName: string }[]>;
+}
+
+export interface GraphPort {
+  /** Echo query proving the Teamwork Graph endpoint answers for this user. */
+  echo(): Promise<{ ok: boolean; raw: unknown }>;
+  /** Curated jiraWorkItemHierarchy for one work item ARI. */
+  hierarchy(ari: string, kinds: readonly string[]): Promise<{ items: { ari: string; key: string; summary?: string; status?: string }[]; raw: unknown; errors: unknown[] }>;
+}
+
+export interface Ctx {
+  readonly accountId: string;
+  readonly cloudId: string;
+  readonly installation: string;
+  readonly now: () => string;
+  readonly correlationId: string;
+}
+
+export class ConflictError extends Error {
+  readonly code = 'conflict';
+}
+
+export class UserError extends Error {
+  readonly code = 'user';
+}

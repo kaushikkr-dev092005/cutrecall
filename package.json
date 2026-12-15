@@ -32,6 +32,7 @@
     "@forge/resolver": "^2.0.2"
   },
   "devDependencies": {
+    "@forge/cli": "^16.1.0",
     "@playwright/test": "^1.66.0",
     "@types/node": "^22.18.0",
     "esbuild": "^0.28.0",

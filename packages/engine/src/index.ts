@@ -14,3 +14,5 @@ export * from './solver.ts';
 export * from './repair.ts';
 export * from './ops.ts';
 export * from './sample.ts';
+export * from './coordination.ts';
+export * from './evidence.ts';
