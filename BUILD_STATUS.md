@@ -22,7 +22,7 @@ Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing
 ```
 python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames (FFmpeg on PATH)
 npm run check                               # 0 errors
-npm run test                                # 84 passed
+npm run test                                # 93 passed
 npm run verify:offline                      # 19 PASS, 0 FAIL
 npm run verify:media                        # 22 files, 4,454 frames PASS
 npm run build                               # backend bundle + Custom UI

@@ -21,7 +21,7 @@ Every number here was produced by a command in this repository on the machine be
 |---|---|---|
 | Kit reference checker | `cd kit && python verify_kit.py --otio --media` | PASS: 7 timelines, 8 cases, 24 end boundaries, file hashes; OTIO reader passed; **960** decoded frame comparisons passed |
 | Type safety | `npm run check` | 0 errors (strict, `noUncheckedIndexedAccess`) |
-| Engine and integration tests | `npm run test` | **84 passed**, 0 failed (6 files), including 9 regression tests from the adversarial review |
+| Engine and integration tests | `npm run test` | **93 passed**, 0 failed (7 files), including 9 regression tests from the adversarial review and 9 Forge adapter contract tests |
 | Offline verification | `npm run verify:offline` | **19 PASS**, 0 FAIL: all 8 kit cases, both minimum edit costs (3 and 4, proven optimal), 24 boundaries, 7 Harbour Lights deliveries against pixel labels, 11 renders exact decoded match |
 | Media re-decode | `npm run verify:media` | **22 files PASS**, 4,454 decoded frames re-hashed equal to the bundled media reports |
 | Browser tests | `npm run test:e2e` | **7 passed** (6 desktop at 1440 px, 1 at 390 px), real Chromium, local preview |
@@ -130,6 +130,8 @@ Open suspicions, not fixed: an audio restriction inside a nested edit placed on 
 None of the checks above currently fail.
 
 ## Unverified (implemented, contract-tested only)
+
+The adapter tests in `tests/integration/forge-adapters.test.ts` mock `@forge/api` and `@forge/kvs`. They check request paths, bodies, JQL escaping, GraphQL variables, response parsing and error mapping, not live acceptance.
 
 - Jira REST calls in `backend/forge.ts` (project search, create metadata, create, link, JQL search via `/rest/api/3/search/jql`).
 - Teamwork Graph curated query `jiraWorkItemHierarchy` field selection (`id key summary status { name }`) on a live site.
