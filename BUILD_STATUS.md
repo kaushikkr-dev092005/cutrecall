@@ -17,21 +17,23 @@ Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing
 | `forge lint` / deploy / install | **Blocked: not logged in** |
 | Live Jira, Teamwork Graph and Rovo | **Unverified** |
 
-## Last passing commands
+## Last passing commands (2026-12-15)
 
 ```
-python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames
-npx tsc -p tsconfig.json                    # 0 errors
-npm run test                                # engine + integration (vitest)
+python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames (FFmpeg on PATH)
+npm run check                               # 0 errors
+npm run test                                # 84 passed
+npm run verify:offline                      # 19 PASS, 0 FAIL
+npm run verify:media                        # 22 files, 4,454 frames PASS
 npm run build                               # backend bundle + Custom UI
-npx playwright test                         # e2e in local preview
-node tools/benchmark.mts                    # writes docs/measurements/benchmark.json
+npm run test:e2e                            # 7 passed (Chromium, local preview)
+npm run validate:manifest                   # passes @forge/manifest 13.10.0 schema
+npm run benchmark                           # docs/measurements/benchmark.json
 ```
-
-See docs/EVIDENCE.md for the exact counts from the latest run.
 
 ## Blockers needing the owner
 
+0. **Node version for the Forge CLI.** This machine has Node 26; @forge/cli 16.1.0 warns that it supports Node 22 or 24. Use Node 24 LTS for `forge` commands if anything misbehaves.
 1. **Forge login.** Run `npx forge login` (or set `FORGE_EMAIL` and `FORGE_API_TOKEN` from https://id.atlassian.com/manage-profile/security/api-tokens).
 2. **App registration.** Run `npx forge register` in the repo root. It replaces the placeholder `app.id` in manifest.yml. Commit that change.
 3. **A Jira Cloud test site** where you are an admin, with Rovo enabled for the Rovo agent. A free developer site from https://go.atlassian.com/cloud-dev works.

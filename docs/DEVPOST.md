@@ -37,7 +37,7 @@ Forge (Custom UI, resolvers, KVS, Rovo agent and actions), React, a pure TypeScr
 
 - 0 false holds and 0 misses on both labeled projects, against 1 and 2 false holds for a source-only baseline.
 - 960 kit frames and 4,454 frames across both projects re-decoded and matched.
-- 75 engine and contract tests, 7 browser tests, 500-case oracle and 400-case solver property tests.
+- 84 engine and contract tests, 7 browser tests, 500-case oracle and 400-case solver property tests, and 11 defects found and fixed by an independent adversarial review.
 
 ## What's next
 

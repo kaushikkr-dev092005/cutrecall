@@ -82,9 +82,9 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
                 <div className="small muted">Minimum {(opts.mode ?? 'preserve-launch') === 'preserve-launch' ? 'edit' : 'edit or schedule'} cost</div>
                 <div className="cost" data-testid="plan-cost">{Number.isFinite(plan.solve.cost) ? plan.solve.cost : '—'}</div>
               </div>
-              <span className={`badge ${plan.solve.status === 'optimal' ? '' : 'preview'}`} data-testid="plan-status">{plan.solve.status === 'optimal' ? 'Proven optimal' : plan.solve.status === 'best-found' ? 'Best found' : 'Infeasible'} · {plan.solve.method}</span>
+              <span className={`badge ${plan.solve.status === 'optimal' ? '' : 'preview'}`} data-testid="plan-status">{plan.solve.status === 'optimal' ? 'Proven optimal' : plan.solve.status === 'best-found' ? 'Best found' : plan.solve.status === 'infeasible' ? 'Infeasible' : 'No plan found'} · {plan.solve.method}</span>
             </div>
-            {plan.solve.status === 'infeasible' && <div className="banner hold">No feasible plan covers: {plan.solve.uncovered.length} occurrence(s). Unlock a delivery, allow rescheduling or add an approved alternate.</div>}
+            {(plan.solve.status === 'infeasible' || plan.solve.status === 'no-plan-found') && <div className="banner hold">{plan.solve.status === 'infeasible' ? 'No candidate exists for' : 'The search found no complete plan for'} {plan.solve.uncovered.length} occurrence(s). Unlock a delivery, allow rescheduling or add an approved alternate.</div>}
             <ol style={{ paddingLeft: 18 }} data-testid="plan-actions">
               {plan.chosen.map((x) => (
                 <li key={x.id} style={{ marginBottom: 6 }}>

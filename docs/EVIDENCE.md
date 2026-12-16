@@ -21,7 +21,7 @@ Every number here was produced by a command in this repository on the machine be
 |---|---|---|
 | Kit reference checker | `cd kit && python verify_kit.py --otio --media` | PASS: 7 timelines, 8 cases, 24 end boundaries, file hashes; OTIO reader passed; **960** decoded frame comparisons passed |
 | Type safety | `npm run check` | 0 errors (strict, `noUncheckedIndexedAccess`) |
-| Engine and integration tests | `npm run test` | **75 passed**, 0 failed (6 files) |
+| Engine and integration tests | `npm run test` | **84 passed**, 0 failed (6 files), including 9 regression tests from the adversarial review |
 | Offline verification | `npm run verify:offline` | **19 PASS**, 0 FAIL: all 8 kit cases, both minimum edit costs (3 and 4, proven optimal), 24 boundaries, 7 Harbour Lights deliveries against pixel labels, 11 renders exact decoded match |
 | Media re-decode | `npm run verify:media` | **22 files PASS**, 4,454 decoded frames re-hashed equal to the bundled media reports |
 | Browser tests | `npm run test:e2e` | **7 passed** (6 desktop at 1440 px, 1 at 390 px), real Chromium, local preview |
@@ -71,15 +71,17 @@ These are tiny labeled sets. They show the mechanism; they do not measure real-w
 
 ## Scale (seeded synthetic campaigns, same machine)
 
-Median of 7 runs for analysis, 3 for planning. "Cold" uses fresh object copies so no memoized digest is reused.
+Latest run after the adversarial-review fixes. Median of 7 runs for analysis, 3 for planning. "Cold" uses fresh object copies so no memoized digest is reused. "Re-analysis after one edit" shares unchanged edit objects, as the UI does.
 
 | Deliveries | Placements | Holds | Full analysis, cold (median / p95) | Re-analysis after one edit (median) | Plan (median) | Plan result |
 |---|---|---|---|---|---|---|
-| 50 | 2,200 | 4 | 39 ms / 49 ms | 32 ms | 60 ms | optimal, branch-and-bound, 13 candidates |
-| 200 | 12,800 | 22 | 224 ms / 240 ms | 187 ms | 649 ms | optimal, branch-and-bound, 45 candidates |
-| 500 | 41,600 | 35 | 732 ms / 738 ms | 620 ms | 1,531 ms | best found, greedy, 83 candidates |
+| 50 | 2,200 | 4 | 36 ms / 44 ms | 18 ms | 43 ms | optimal, branch-and-bound, 12 candidates |
+| 200 | 12,800 | 22 | 206 ms / 227 ms | 102 ms | 445 ms | optimal, branch-and-bound, 43 candidates |
+| 500 | 41,600 | 35 | 2,111 ms / 2,452 ms | 1,066 ms | 3,580 ms | best found, greedy, 81 candidates |
 
-The incremental path agreed with a full rebuild in every case. It saves only 15 to 18 percent, because the analysis rebuilds its index each time; this is a known optimization gap. Forge invocation latency and Jira API latency are not included and have not been measured.
+The incremental path agreed with a full rebuild in every case. Memoizing per-edit digests halved re-analysis after a small change.
+
+Timing on this laptop varies between sessions: an earlier run measured the 500-delivery cold analysis at 732 ms. A same-session A/B run of the previous commit and the current engine on the 500-delivery campaign took 7.20 s and 7.25 s for three runs, so the review fixes did not slow the engine. Treat these as order-of-magnitude figures for this hardware. Forge invocation latency and Jira API latency are not included and have not been measured.
 
 ## Perceptual search (`npm run eval:fingerprint`)
 
@@ -96,6 +98,28 @@ Query: dHash of Cam A frames 300–323. Default threshold 8 bits (chosen from th
 | Controls: regional, doc-v2, clean alternate, black | 0 | 0 | 0 | 0 |
 
 At ≤4 bits the lossy re-encode is missed entirely; at ≤12 bits false positives appear in controls (12 in doc-v2). Cropping defeats this hash, so a negative search is never treated as clearance. Full results: `docs/measurements/fingerprint.json`.
+
+## Adversarial review (Phase 4)
+
+An independent reviewer in a clean context tried to break the engine with scratch inputs and confirmed **11 defects**. All were fixed, and each now has a regression test in `packages/engine/test/review.test.ts`:
+
+| # | Defect | Severity | Fix |
+|---|---|---|---|
+| 1 | A nested OTIO `Track` with its own `source_range` was trimmed twice, **missing a real exposure** | High | Apply the nested Track trim once |
+| 2 | Transitions at a track's start or end produced placements outside the edit | Medium | Clip handles to the track extent |
+| 3 | Generic `Effect.1` time effects (for example `TimeRemap`) were treated as picture-only | High | Read `effect_name` for generic effects; unknown time effects force review |
+| 4 | A transparent region of an upper nested edit hid lower tracks, downgrading a visible Hold to Review | High | Occlusion uses the rendered coverage of nested edits; `resolveFrame` falls through gaps |
+| 5 | Above 60 candidates, a stuck greedy cover was reported as found; a node-limited search reported "infeasible" | High | New status `no-plan-found`; infeasible only when proven |
+| 6 | Trims inside nested edits did not propagate to parents | Medium | Trims are offered only on delivery timelines that nothing nests |
+| 7 | Trims dropped trailing gaps from the duration | Low | Duration shrinks by the trimmed frames |
+| 8 | Slips and trims left transition handles on old frames | Medium | Slips move their handles; trims are not offered on tracks with handles |
+| 9 | Reschedule could land before a lift with milliseconds | Low | Round up to a whole second |
+| 10 | Reschedule ignored another restriction's `notBefore` window | Medium | Check every restriction touching the footage at the new time; new violations are now detected per finding, not per delivery |
+| 11 | `parseInstant` accepted 30 February, month 13, 24:00, 60 seconds and +25:00 | Medium | Reject invalid calendar values and offsets |
+
+The reviewer also confirmed as correct: 3,000 random three-level campaigns against the oracle and `resolveFrame`; 100,000 random branch-and-bound instances against brute force with export and review weights; rate conversions (25 in 50, with ×2 warp); non-zero source origins; and DST handling in Europe/London, Australia/Sydney and Lord Howe.
+
+Open suspicions, not fixed: an audio restriction inside a nested edit placed on a video track is skipped (no sample uses audio restrictions); `pendingDeliveries` are not repointed by a repair preview (previews are never applied to the saved campaign); the OTIO meaning of `time_scalar = -1` is not precisely specified, so reverse handling should be confirmed against the adapters in use.
 
 ## Verified in Atlassian
 

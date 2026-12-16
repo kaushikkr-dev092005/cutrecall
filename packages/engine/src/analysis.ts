@@ -88,8 +88,18 @@ export interface AnalyzeOptions {
   readonly requiredApprovals?: readonly ApprovalScope[];
 }
 
+/**
+ * Digest of the whole campaign. Edits and media reports are hashed once per immutable object, so
+ * re-analysis after a small change re-hashes only what changed.
+ */
+const objDigest = new WeakMap<object, string>();
+const memoDigest = (o: object): string => {
+  let d = objDigest.get(o);
+  if (!d) objDigest.set(o, (d = digestOf(o)));
+  return d;
+};
 export function campaignDigest(c: Campaign): string {
-  return digestOf(c);
+  return digestOf({ ...c, edits: c.edits.map(memoDigest), mediaReports: c.mediaReports.map(memoDigest) });
 }
 
 export function analyzeCampaign(c: Campaign, opts: AnalyzeOptions = {}): CampaignAnalysis {

@@ -6,6 +6,7 @@ import { assetKey, editKey, type Campaign, type ChildRef, type CostModel, type D
 import { type Span, intersect, inclusiveLabel, union } from './interval.ts';
 import { add, rat } from './rational.ts';
 import { parseInstant, toIsoInZone } from './time.ts';
+import { policyApplies } from './policy.ts';
 import { solveCover, planCost, type CoverItem, type SolveResult } from './solver.ts';
 import { digestOf } from './hash.ts';
 
@@ -200,7 +201,11 @@ export function generateCandidates(c: Campaign, a: CampaignAnalysis, opts: PlanO
           editKeys: [step.editKey],
         });
       const trim = edgeTrim(p, childRestricted);
-      if (trim)
+      // Trims change duration, so they are offered only on delivery timelines that no other edit nests,
+      // and only on tracks without transition handles (which a ripple would desynchronize).
+      const nestedElsewhere = (ix.parents.get(`edit:${step.editKey}`)?.size ?? 0) > 0;
+      const hasHandles = e.placements.some((q) => q.track.index === p.track.index && q.occurrenceId.includes('+'));
+      if (trim && !nestedElsewhere && !hasHandles)
         make({
           id: `trim:${pid}:${trim.head}:${trim.tail}`,
           kind: 'trim',
@@ -225,9 +230,14 @@ export function generateCandidates(c: Campaign, a: CampaignAnalysis, opts: PlanO
       if (!mine.length) continue;
       const lifts = mine.map((f) => c.restrictions.find((r) => r.id === f.restrictionId)!).map((r) => r.before);
       if (lifts.some((l) => !l)) continue;
-      const target = Math.max(...lifts.map((l) => parseInstant(l!)));
+      // Round up to a whole second so the stored ISO time can never fall before the lift.
+      const target = Math.ceil(Math.max(...lifts.map((l) => parseInstant(l!))) / 1000) * 1000;
       if (target > parseInstant(d.latestPublishAt)) continue;
       const iso = toIsoInZone(target, d.zone);
+      // The new time must not bring any other restriction on this delivery's footage into force.
+      const da = a.deliveries.find((x) => x.delivery.id === d.id)!;
+      const touching = new Set([...da.violations, ...da.outsidePolicy].map((f) => f.restrictionId));
+      if (c.restrictions.some((r) => touching.has(r.id) && policyApplies(r, d, iso).applies)) continue;
       make({
         id: `reschedule:${d.id}`,
         kind: 'reschedule',
@@ -326,13 +336,16 @@ export function applyChanges(c: Campaign, changes: readonly EditChange[]): Campa
         ps[i] = { ...p, child: ch.child, label: `${p.label} → ${ch.child.kind === 'asset' ? ch.child.id : 'replacement'}` };
         notes.push(`replace ${p.occurrenceId}`);
       } else if (ch.kind === 'slip') {
-        ps[i] = { ...p, mapping: slipMapping(p.mapping, ch.by) };
+        // Move the placement and any transition handles that belong to it.
+        ps = ps.map((q) => (q.occurrenceId === p.occurrenceId || q.occurrenceId.startsWith(`${p.occurrenceId}+`) ? { ...q, mapping: slipMapping(q.mapping, ch.by) } : q));
         notes.push(`slip ${p.occurrenceId} ${ch.by}`);
       } else {
         const cut = ch.head + ch.tail;
+        const oldEnd = p.parentSpan.end;
         ps[i] = { ...p, parentSpan: { start: p.parentSpan.start, end: p.parentSpan.end - cut }, mapping: slipMapping(p.mapping, ch.head) };
-        ps = ps.map((q) => (q !== ps[i] && q.track.index === p.track.index && q.parentSpan.start >= p.parentSpan.end ? { ...q, parentSpan: { start: q.parentSpan.start - cut, end: q.parentSpan.end - cut } } : q));
-        duration = Math.max(0, ...ps.map((q) => q.parentSpan.end));
+        ps = ps.map((q, j) => (j !== i && q.track.index === p.track.index && q.parentSpan.start >= oldEnd ? { ...q, parentSpan: { start: q.parentSpan.start - cut, end: q.parentSpan.end - cut } } : q));
+        // Preserve trailing gaps: the edit shrinks by the trimmed frames, never below its last placement.
+        duration = Math.max(0, cur.duration - cut, ...ps.map((q) => q.parentSpan.end));
         notes.push(`trim ${p.occurrenceId} ${ch.head}+${ch.tail}`);
       }
     }
@@ -428,9 +441,11 @@ export function planRepairs(c: Campaign, opts: PlanOptions = {}, before?: Campai
   if (!chosen.length) return plan;
   const sandbox = applyChanges(c, chosen.flatMap((x) => x.changes));
   const after = analyzeCampaign(sandbox);
-  const beforeHolds = new Set(a.deliveries.filter((d) => d.status === 'hold').map((d) => d.delivery.id));
   const holds = after.deliveries.filter((d) => d.violations.length).map((d) => d.delivery.id);
-  const newViolations = holds.filter((h) => !beforeHolds.has(h));
+  // A violation is new if its (delivery, restriction, path) did not exist before, even on a delivery already held.
+  const keyOf = (f: Finding) => `${f.deliveryId}|${f.restrictionId}|${f.path.map((s) => `${s.editKey.split('@')[0]}/${s.occurrenceId}`).join('>')}`;
+  const beforeKeys = new Set(reqs.map(keyOf));
+  const newViolations = [...new Set(after.deliveries.flatMap((d) => d.violations).filter((f) => !beforeKeys.has(keyOf(f))).map((f) => f.deliveryId))];
   const residual = after.deliveries.filter((d) => d.status === 'review-required').map((d) => `${d.delivery.id}: ${d.headline}`);
   // Runner-up: best plan that avoids at least one chosen candidate.
   let runnerUp: RepairPlan['runnerUp'];

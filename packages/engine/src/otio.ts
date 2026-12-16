@@ -140,7 +140,8 @@ export function importOtio(text: string, opts: OtioImportOptions = {}): ImportRe
       if (doc['global_start_time']) startTc = floor(readTime(doc['global_start_time'], 'global_start_time').frames);
     } else if (schema === 'Stack') tracks = doc;
     else fail('OTIO_SCHEMA', 'schema', `Expected Timeline.1 or Stack.1, found ${String(doc['OTIO_SCHEMA'])}`);
-    const rate = detectRate(tracks, 'tracks') ?? (doc['global_start_time'] ? readTime(doc['global_start_time'], 'global_start_time').rate : null);
+    // Prefer the timeline's declared global_start_time rate; fall back to the first range found.
+    const rate = (doc['global_start_time'] ? readTime(doc['global_start_time'], 'global_start_time').rate : null) ?? detectRate(tracks, 'tracks');
     if (!rate) fail('tracks', 'rate.missing', 'No frame rate found in the timeline');
     const meta = isObj(doc['metadata']) ? (doc['metadata'] as Obj) : {};
     const cr = isObj(meta['cutrecall']) ? (meta['cutrecall'] as Obj) : {};
@@ -312,7 +313,8 @@ function buildTrack(ctx: Ctx, track: Obj, path: string, editId: string, ti: numb
       const nestedId = `${editId}~${ti}.${ci}`;
       const inner = s === 'Stack' ? c : { OTIO_SCHEMA: 'Stack.1', children: [c], enabled: c['enabled'] };
       const nested = buildStack(ctx, inner as Obj, cp, nestedId, typeof c['name'] === 'string' && c['name'] ? (c['name'] as string) : 'Nested sequence', depth + 1, false, 'nested');
-      const r = readRange(c['source_range'], `${cp}.source_range`);
+      // A nested Track's own source_range is already applied inside buildTrack; do not apply it twice.
+      const r = s === 'Stack' ? readRange(c['source_range'], `${cp}.source_range`) : null;
       const startChild = r ? convertFrames(r.start, r.rate, ctx.rate) : rat(0);
       const len = r ? toEditFrames(ctx, r.duration, r.rate, `${cp}.source_range.duration`) : nested.duration;
       const { mapping, certainty, note } = timeMapping(ctx, c, cp, startChild, rat(1), len);
@@ -336,7 +338,7 @@ function buildTrack(ctx: Ctx, track: Obj, path: string, editId: string, ti: numb
     }
     warn(ctx, cp, 'item.unsupported', `Unsupported item ${String(c['OTIO_SCHEMA'])} occupies unknown time; skipped`, 'review');
   });
-  for (const t of pending) addTransitionHandles(ctx, seq, t, out);
+  for (const t of pending) addTransitionHandles(ctx, seq, t, out, pos);
   const own = readRange(track['source_range'], `${path}.source_range`);
   if (own) {
     warn(ctx, `${path}.source_range`, 'track.trim', 'Track-level trim applied', 'info');
@@ -353,29 +355,32 @@ function buildTrack(ctx: Ctx, track: Obj, path: string, editId: string, ti: numb
  * Transitions overlap neighbors without occupying track time. Frames inside the overlap
  * blend two sources, so the extra handle frames are recorded as 'uncertain' placements.
  */
-function addTransitionHandles(ctx: Ctx, seq: SeqItem[], t: { index: number; inOff: number; outOff: number; path: string }, out: Placement[]): void {
+function addTransitionHandles(ctx: Ctx, seq: SeqItem[], t: { index: number; inOff: number; outOff: number; path: string }, out: Placement[], trackEnd: number): void {
   const before = seq[t.index - 1];
   const after = seq[t.index];
   const cut = after ? after.start : before ? before.start + before.len : 0;
   warn(ctx, t.path, 'transition', `Transition at output ${cut} blends ${t.inOff}+${t.outOff} frames; blended frames need review`, 'review');
-  if (before?.placement && t.outOff > 0) {
+  // Handles are clipped to the track's own extent: a transition at either end cannot create frames outside it.
+  const tailEnd = Math.min(cut + t.outOff, trackEnd);
+  if (before?.placement && tailEnd > cut) {
     const p = before.placement;
     out.push({
       ...p,
       occurrenceId: `${p.occurrenceId}+tail`,
-      parentSpan: { start: cut, end: cut + t.outOff },
+      parentSpan: { start: cut, end: tailEnd },
       mapping: advance(p.mapping, p.parentSpan.end - p.parentSpan.start),
       certainty: 'uncertain',
       note: 'transition handle after the cut',
     });
   }
-  if (after?.placement && t.inOff > 0) {
+  const headStart = Math.max(0, cut - t.inOff);
+  if (after?.placement && headStart < cut) {
     const p = after.placement;
     out.push({
       ...p,
       occurrenceId: `${p.occurrenceId}+head`,
-      parentSpan: { start: cut - t.inOff, end: cut },
-      mapping: advance(p.mapping, -t.inOff),
+      parentSpan: { start: headStart, end: cut },
+      mapping: advance(p.mapping, headStart - cut),
       certainty: 'uncertain',
       note: 'transition handle before the cut',
     });
@@ -472,7 +477,8 @@ function timeMapping(ctx: Ctx, item: Obj, path: string, start: Rational, rateRat
   effects.forEach((e, ei) => {
     if (!isObj(e)) return;
     const [s] = schemaOf(e);
-    const name = s || String(e['effect_name'] ?? 'effect');
+    // Generic Effect.1 objects carry their meaning in effect_name.
+    const name = s && s !== 'Effect' ? s : String(e['effect_name'] ?? 'effect');
     ctx.summary.effects[name] = (ctx.summary.effects[name] ?? 0) + 1;
     const ep = `${path}.effects[${ei}]`;
     if (EFFECT_FREEZE.has(s)) freeze = true;
@@ -488,7 +494,7 @@ function timeMapping(ctx: Ctx, item: Obj, path: string, start: Rational, rateRat
           unknown = `time_scalar ${k} is not an exact rational`;
         }
       } else unknown = `reverse retime ×${k}`;
-    } else if (s === 'TimeEffect' || /time|speed|ramp|warp/i.test(name)) {
+    } else if (s === 'TimeEffect' || /time|speed|ramp|warp|freeze|retime|remap|reverse/i.test(name)) {
       unknown = `${name} time effect`;
       warn(ctx, ep, 'effect.time.unknown', `${name} changes timing in an unsupported way; the whole clip needs review`, 'review');
     } else {

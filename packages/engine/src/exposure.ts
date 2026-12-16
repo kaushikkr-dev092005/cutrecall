@@ -121,19 +121,53 @@ export function traceEdit(ix: CampaignIndex, r: Restriction, k: string, cache?: 
     }
   }
   active.delete(k);
-  const out = raw.flatMap(({ hit, placement }) => applyOcclusion(e, placement, hit));
+  const out = raw.flatMap(({ hit, placement }) => applyOcclusion(ix, e, placement, hit));
   memo.set(k, out);
   if (cache) cache.hits.set(cacheKey, out);
   return out;
 }
 
-/** Split a hit where a higher enabled video track covers it. Covered frames become 'occluded', never clean. */
-function applyOcclusion(e: EditRevision, p: Placement, h: Hit): Hit[] {
+/** Output frames of edit k where some enabled video layer renders anything. Transparent gaps are excluded. */
+const coverageMemo = new WeakMap<CampaignIndex, Map<string, Span[]>>();
+export function coverage(ix: CampaignIndex, k: string, memo?: Map<string, Span[]>, active = new Set<string>()): Span[] {
+  if (!memo) {
+    memo = coverageMemo.get(ix);
+    if (!memo) coverageMemo.set(ix, (memo = new Map()));
+  }
+  const done = memo.get(k);
+  if (done) return done;
+  const e = ix.edit(k);
+  if (!e || active.has(k)) return [];
+  active.add(k);
+  const spans: Span[] = [];
+  for (const q of e.placements) {
+    if (!q.enabled || q.track.kind !== 'video') continue;
+    const res = ix.resolve(q.child);
+    if (res.kind === 'edit') {
+      for (const c of coverage(ix, editKey(res.edit), memo, active)) {
+        const s = mapChildSpanToParent(q, c);
+        if (s) spans.push(s);
+      }
+    } else spans.push(q.parentSpan); // assets and unresolved media are treated as opaque
+  }
+  active.delete(k);
+  const out = union(spans);
+  memo.set(k, out);
+  return out;
+}
+
+/** Split a hit where a higher enabled video track renders over it. Covered frames become 'occluded', never clean. */
+function applyOcclusion(ix: CampaignIndex, e: EditRevision, p: Placement, h: Hit): Hit[] {
   if (p.track.kind !== 'video') return [h];
   const covers = union(
     e.placements
       .filter((q) => q.enabled && q.track.kind === 'video' && q.track.index > p.track.index)
-      .map((q) => intersect(q.parentSpan, h.span))
+      .flatMap((q) => {
+        const res = ix.resolve(q.child);
+        if (res.kind !== 'edit') return [q.parentSpan];
+        return coverage(ix, editKey(res.edit)).map((c) => mapChildSpanToParent(q, c)).filter((s): s is Span => !!s);
+      })
+      .map((s) => intersect(s, h.span))
       .filter((s): s is Span => !!s),
   );
   if (!covers.length) return [h];
@@ -178,22 +212,25 @@ export type FrameTrace =
   | { readonly kind: 'gap'; readonly path: readonly PathStep[] }
   | { readonly kind: 'unknown'; readonly reason: string; readonly path: readonly PathStep[] };
 
-/** What the top-most enabled video layer shows at output frame `f` of edit k, followed to the camera frame. */
+/** What the top-most enabled video layer shows at output frame `f` of edit k, followed to the camera frame. Transparent nested regions fall through to lower layers. */
 export function resolveFrame(ix: CampaignIndex, k: string, f: number, depth = 0): FrameTrace {
   const e = ix.edit(k);
   if (!e) return { kind: 'unknown', reason: `edit ${k} missing`, path: [] };
   if (depth > 64) return { kind: 'unknown', reason: 'nesting too deep', path: [] };
-  const top = e.placements
+  const layers = e.placements
     .filter((p) => p.enabled && p.track.kind === 'video' && contains(p.parentSpan, f))
-    .sort((a, b) => b.track.index - a.track.index)[0];
-  if (!top) return { kind: 'gap', path: [] };
-  const local = childFrameAt(top.mapping, f - top.parentSpan.start);
-  const res = ix.resolve(top.child);
-  const via = res.kind === 'edit' && res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
-  const here: PathStep = { ...step(e, top, via), outFrame: f, ...(local !== null ? { childFrame: local } : {}) };
-  if (local === null) return { kind: 'unknown', reason: describeMapping(top.mapping), path: [here] };
-  if (res.kind === 'asset') return { kind: 'asset', asset: assetKey(res.asset), frame: local, path: [here] };
-  if (res.kind === 'missing') return { kind: 'unknown', reason: res.issue.message, path: [here] };
-  const inner = resolveFrame(ix, editKey(res.edit), local, depth + 1);
-  return { ...inner, path: [here, ...inner.path] } as FrameTrace;
+    .sort((a, b) => b.track.index - a.track.index);
+  for (const top of layers) {
+    const local = childFrameAt(top.mapping, f - top.parentSpan.start);
+    const res = ix.resolve(top.child);
+    const via = res.kind === 'edit' && res.viaArtifact ? { artifactId: res.viaArtifact.artifactId, sha256: res.viaArtifact.sha256 } : undefined;
+    const here: PathStep = { ...step(e, top, via), outFrame: f, ...(local !== null ? { childFrame: local } : {}) };
+    if (local === null) return { kind: 'unknown', reason: describeMapping(top.mapping), path: [here] };
+    if (res.kind === 'asset') return { kind: 'asset', asset: assetKey(res.asset), frame: local, path: [here] };
+    if (res.kind === 'missing') return { kind: 'unknown', reason: res.issue.message, path: [here] };
+    const inner = resolveFrame(ix, editKey(res.edit), local, depth + 1);
+    if (inner.kind === 'gap') continue;
+    return { ...inner, path: [here, ...inner.path] } as FrameTrace;
+  }
+  return { kind: 'gap', path: [] };
 }

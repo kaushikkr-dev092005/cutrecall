@@ -23,7 +23,7 @@ export interface SolveOptions {
   readonly exactCandidateLimit?: number;
 }
 
-export type SolveStatus = 'optimal' | 'best-found' | 'infeasible';
+export type SolveStatus = 'optimal' | 'best-found' | 'infeasible' | 'no-plan-found';
 
 export interface SolveResult {
   readonly status: SolveStatus;
@@ -90,12 +90,15 @@ export function solveCover(reqs: readonly string[], items: readonly CoverItem[],
   const g = greedy(unique, items, o);
   const greedyCost = planCost(g.chosen, o);
   const method = o.method ?? 'auto';
-  if (impossible.length || g.uncovered.length) {
-    if (impossible.length || method === 'greedy')
-      return { status: 'infeasible', method: 'greedy', chosen: g.chosen.map((c) => c.id), cost: greedyCost, lowerBound: Infinity, nodes: 0, uncovered: impossible.length ? impossible : g.uncovered, limits: { nodeLimit, timeBudgetMs, stoppedEarly: false } };
-  }
-  if (method === 'greedy' || (method === 'auto' && items.length > (o.exactCandidateLimit ?? 60))) {
-    return { status: 'best-found', method: 'greedy', chosen: g.chosen.map((c) => c.id).sort(), cost: greedyCost, lowerBound: lowerBoundFor(unique, [], items, o), nodes: 0, uncovered: [], limits: { nodeLimit, timeBudgetMs, stoppedEarly: false } };
+  const limits = (stoppedEarly: boolean) => ({ nodeLimit, timeBudgetMs, stoppedEarly });
+  // Infeasible is only reported when a requirement has no candidate at all (proven).
+  if (impossible.length)
+    return { status: 'infeasible', method: 'none', chosen: g.chosen.map((c) => c.id), cost: Infinity, lowerBound: Infinity, nodes: 0, uncovered: impossible, limits: limits(false) };
+  const greedyComplete = g.uncovered.length === 0;
+  if (method === 'greedy' || (method === 'auto' && items.length > (o.exactCandidateLimit ?? 60) && greedyComplete)) {
+    if (!greedyComplete)
+      return { status: 'no-plan-found', method: 'greedy', chosen: g.chosen.map((c) => c.id).sort(), cost: Infinity, lowerBound: lowerBoundFor(unique, [], items, o), nodes: 0, uncovered: g.uncovered, limits: limits(false) };
+    return { status: 'best-found', method: 'greedy', chosen: g.chosen.map((c) => c.id).sort(), cost: greedyCost, lowerBound: lowerBoundFor(unique, [], items, o), nodes: 0, uncovered: [], limits: limits(false) };
   }
   const start = now();
   let best: CoverItem[] | null = g.uncovered.length ? null : g.chosen;
@@ -141,7 +144,10 @@ export function solveCover(reqs: readonly string[], items: readonly CoverItem[],
   };
   rec([], new Set());
   const lb = stopped ? lowerBoundFor(unique, [], items, o) : bestCost;
-  if (!best) return { status: 'infeasible', method: 'branch-and-bound', chosen: [], cost: Infinity, lowerBound: lb, nodes, uncovered: unique, limits: { nodeLimit, timeBudgetMs, stoppedEarly: stopped } };
+  if (!best)
+    return stopped
+      ? { status: 'no-plan-found', method: 'branch-and-bound', chosen: [], cost: Infinity, lowerBound: lb, nodes, uncovered: unique, limits: limits(true) }
+      : { status: 'infeasible', method: 'branch-and-bound', chosen: [], cost: Infinity, lowerBound: Infinity, nodes, uncovered: unique, limits: limits(false) };
   const finalBest = best as CoverItem[];
   return {
     status: stopped && bestCost > lb + 1e-12 ? 'best-found' : 'optimal',

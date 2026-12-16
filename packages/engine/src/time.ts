@@ -7,10 +7,14 @@ export function parseInstant(iso: string): number {
   const m = ISO.exec(iso);
   if (!m) throw new RangeError(`Not an absolute ISO instant with offset: ${iso}`);
   const [, y, mo, d, h, mi, s = '0', ms = '0', off] = m;
-  const base = Date.UTC(+y!, +mo! - 1, +d!, +h!, +mi!, +s, +ms.padEnd(3, '0'));
+  const Y = +y!, M = +mo!, D = +d!, H = +h!, MI = +mi!, S = +s;
+  const daysIn = new Date(Date.UTC(Y, M, 0)).getUTCDate();
+  if (M < 1 || M > 12 || D < 1 || D > daysIn || H > 23 || MI > 59 || S > 59) throw new RangeError(`Invalid calendar time: ${iso}`);
+  const base = Date.UTC(Y, M - 1, D, H, MI, S, +ms.padEnd(3, '0'));
   if (off === 'Z') return base;
   const sign = off![0] === '-' ? -1 : 1;
   const oh = +off!.slice(1, 3), om = +off!.slice(4, 6);
+  if (oh > 14 || om > 59) throw new RangeError(`Invalid UTC offset: ${iso}`);
   return base - sign * (oh * 60 + om) * 60_000;
 }
 
