@@ -1,10 +1,10 @@
 # BUILD_STATUS
 
-Updated 2026-12-16 (IST). Keep this short: checkpoint, last passing commands, blockers, next step.
+Updated 2026-12-18 (IST). Keep this short: checkpoint, last passing commands, blockers, next step.
 
 ## Current checkpoint
 
-Phase 1 to 3 implemented locally. Phase 4 in progress. **Deployed to the development environment and installed on kaushiksworkspace-50acae93.atlassian.net (Jira)** on 2026-12-16, app ID 763e43cb-5801-41e1-8481-19b42c84bb46, Forge CLI 16.1.0 on Node 26. The live in-app checks have not been run yet.
+Branch `feature/release-gate-and-recall` adds the release gate, embargo intake, recall from a still, already-published recall, safety margins, corrected OTIO export and crop-robust matching. It is **deployed to development (app version 3.0.0) and installed on kaushiksworkspace-50acae93.atlassian.net (Jira)**, app ID 763e43cb-5801-41e1-8481-19b42c84bb46. The branch is not merged into `master` yet; a UI redesign is in progress there in parallel. No live in-app check has run yet (`forge logs` is empty).
 
 | Area | State |
 |---|---|
@@ -12,42 +12,39 @@ Phase 1 to 3 implemented locally. Phase 4 in progress. **Deployed to the develop
 | Engine (frame mapping, policy, verification, solver, lineage) | Done, tested |
 | Independent second project (Harbour Lights, 24000/1001, real renders across 3 generations) | Done, tested against decoded-pixel labels |
 | Generational Recall | Done, tested |
+| Release gate validator and Release clearance field | Done; engine and contract tests; **unverified on the site** |
+| Embargo intake (parser, Rovo CREATE action, drafts, review) | Done; engine, service and handler tests; **Rovo unverified on the site** |
+| Recall from a still, crop-robust matching | Done; measured (docs/EVIDENCE.md) |
+| Already-published recall (as-of clock, takedown status) | Done, tested |
+| Safety margin | Done, tested |
+| Corrected timeline export (OTIO) | Done; round trip tested; official OTIO 0.18.1 reads every exported file |
 | Forge backend (KVS storage, Jira writes with idempotency ledger, Teamwork Graph curated query, Rovo actions) | Done; contract-tested with fakes only |
 | Custom UI workbench and issue panel | Done; browser-tested in local preview |
-| `forge lint` / deploy / install | Done on development: lint "No issues found", deploy succeeded (version 2), `forge install list` shows Up-to-date |
-| Live Jira, Teamwork Graph and Rovo | **Unverified**: needs Platform check and the JUDGE walkthrough run in the browser |
+| `forge lint` / deploy / install | Done on development: lint clean, version 3 deployed with the `write:app-data:jira` scope, installation upgraded, Up-to-date |
+| Live Jira, Teamwork Graph, Rovo, gate | **Unverified**: needs the owner in the browser (docs/JUDGE.md sections 4 and 7) |
 
-## Last passing commands (2026-12-16)
+## Last passing commands (2026-12-18, on the branch)
 
 ```
-python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames (FFmpeg on PATH)
 npm run check                               # 0 errors
-npm run test                                # 97 passed (68 engine, 29 integration)
+npm run test                                # 157 passed (110 engine, 47 integration)
 npm run verify:offline                      # 19 PASS, 0 FAIL
-npm run verify:media                        # 22 files, 4,454 frames PASS
+npm run verify:media                        # 22 files PASS (FFmpeg)
+npm run verify:otio-export                  # OTIO 0.18.1 reads 12 exported files (Python)
+npm run eval:fingerprint                    # docs/measurements/fingerprint.json
 npm run build                               # backend bundle + Custom UI
-npm run test:e2e                            # 7 passed (Chromium, local preview)
+npx playwright test                         # 15 passed (Chromium, local preview)
 npm run validate:manifest                   # passes @forge/manifest 13.10.0 schema
-npm run benchmark                           # docs/measurements/benchmark.json
 ```
 
 ## Blockers needing the owner
 
-0. **Node version for the Forge CLI.** This machine has Node 26; @forge/cli 16.1.0 warns that it supports Node 22 or 24. Use Node 24 LTS for `forge` commands if anything misbehaves.
-1. **Forge login.** Run `npx forge login` (or set `FORGE_EMAIL` and `FORGE_API_TOKEN` from https://id.atlassian.com/manage-profile/security/api-tokens).
-2. **App registration.** Run `npx forge register` in the repo root. It replaces the placeholder `app.id` in manifest.yml. Commit that change.
-3. **A Jira Cloud test site** (done: kaushiksworkspace-50acae93.atlassian.net, space "My Kanban Space") where you are an admin, with Rovo enabled for the Rovo agent. A free developer site from https://go.atlassian.com/cloud-dev works.
+0. **Node version for the Forge CLI.** This machine has Node 26; @forge/cli 16.1.0 warns that it supports Node 22 or 24. Deploy and install worked anyway.
+1. **Live checks.** Only a signed-in user can run them: Platform check, the Teamwork Graph link change, Jira work creation, the Rovo agent, and the release gate on a real transition.
+2. **Workflow rule.** Adding the "CutRecall release gate" rule to a transition and the "Release clearance" field to the work type needs a space admin in the Jira UI.
+3. **Merge.** `feature/release-gate-and-recall` must be merged with the parallel UI redesign on `master` before the next deploy from `master`, or the deployed app loses these features.
 4. **Sharing for judges.** After a production deploy, enable sharing in the developer console and generate the installation link. This needs your explicit approval because it changes distribution.
 
 ## Next executable step
 
-```
-npx forge login
-npx forge register
-npm run build
-npx forge lint
-npx forge deploy -e development
-npx forge install -e development --site kaushiksworkspace-50acae93.atlassian.net --product jira
-```
-
-Then: open Apps → CutRecall → Load sample launch, run **Jira & Teamwork Graph → Run live check**, and record the result in docs/EVIDENCE.md.
+In Jira: Apps → CutRecall → Load sample launch → **Jira & Teamwork Graph → Run live check**. Then follow docs/JUDGE.md section 7 to switch on the release gate and try moving the launch film's work item to Done. Record each result in docs/EVIDENCE.md.

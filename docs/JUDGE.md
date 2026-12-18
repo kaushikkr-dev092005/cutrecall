@@ -59,6 +59,17 @@ In **Judge challenge**:
 
 **Return to saved** discards every simulation. Nothing in the challenge tab writes to Jira.
 
+## 7. Enforce it in Jira, and recall from what legal actually sends
+
+Reload the race-car sample first.
+
+- **Safety margin.** Before touching anything, the Sponsor bumper card reads **0 frames of margin (next: source 252)**. That is why +1 frame holds it.
+- **Recall from a still.** Click **Recall from a still…** and paste any screenshot (Ctrl+V) or click **Screenshot from legal**. It is hashed in the browser and matched to Camera 07 frames 240–249; **Grab from a vertical short** matches through a 9:16 crop region. **Trace this restriction** shows every affected delivery and descendant. A match is a lead to confirm, not proof.
+- **Embargo intake.** In **Release gate & intake**, type `hold Cam 07 frames 240-252 until 6 pm IST` and click **Draft restriction**. The review lists the assumptions (inclusive end, no date given) and what changes (the bumper becomes a Hold at output 24). Confirm, then **Save changes…**. On a Jira site, put the same sentence in a work item comment and ask the Rovo agent to "draft a restriction from the latest comment on KAN-4"; the draft waits in the same list.
+- **Already published.** Set **As of** to 20 Dec 17:50 (Asia/Kolkata). The launch film and vertical short are live inside the embargo: **Published: takedown required**. Clear it with **Planning mode**.
+- **Corrected timeline.** After +1 frame, **Repair plan → Corrected timelines → Sponsor bumper (.otio)** downloads the repaired cut as OpenTimelineIO.
+- **Release gate (site admin).** Link a delivery's work item (Teamwork Graph or a mapping). In the space's workflow, add the rule **CutRecall release gate** to the transition into Done or Published, and add the **Release clearance** field to the work type. Try to move the held launch film's item to Done: Jira refuses with the exact frames and the lift time. Search with JQL `"Release clearance" = Hold`.
+
 ## Troubleshooting
 
 | Symptom | Cause |
@@ -67,3 +78,6 @@ In **Judge challenge**:
 | "Campaign changed" on save or create | Someone saved a newer revision. Reload, review, retry. |
 | Create work refuses an issue type | The type requires fields CutRecall does not fill. Choose a plain Task type. |
 | Rovo agent missing | Rovo must be enabled on the site. The analysis does not depend on it. |
+| "CutRecall release gate" not offered as a rule | Upgrade the installation (`forge install --upgrade`) so version 3 with the validator is installed, then reopen the workflow editor. |
+| Release clearance stays empty | The field is written when a campaign is saved or on **Update Release clearance in Jira**, and only for work items linked to a delivery. Add the field to the work type to see it. |
+| Every transition is refused with "could not check" | The gate fails closed when it cannot read the saved campaign. Open CutRecall, reload, save once, and retry. |
