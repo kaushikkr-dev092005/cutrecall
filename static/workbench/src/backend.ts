@@ -10,7 +10,7 @@ export type Out<T> = { ok: true; data: T } | { ok: false; error: string; code: s
 export interface Backend {
   readonly kind: 'forge' | 'local';
   context(): Promise<{ moduleKey?: string; issueKey?: string; siteUrl?: string }>;
-  getState(): Promise<Out<{ campaign: Campaign; revision: number; digest: string } | null>>;
+  getState(openId?: string): Promise<Out<{ campaign: Campaign; revision: number; digest: string } | null>>;
   save(campaign: Campaign, expectedRevision: number | null, action: string): Promise<Out<{ revision: number; digest: string }>>;
   call<T>(fn: string, payload?: Record<string, unknown>): Promise<Out<T>>;
 }
@@ -31,15 +31,15 @@ class ForgeBackend implements Backend {
     return { ...(c.moduleKey ? { moduleKey: c.moduleKey } : {}), ...(c.extension?.issue?.key ? { issueKey: c.extension.issue.key } : {}), ...(c.siteUrl ? { siteUrl: c.siteUrl } : {}) };
   }
   async call<T>(fn: string, payload: Record<string, unknown> = {}): Promise<Out<T>> {
-    const { invoke } = await this.bridge;
     try {
+      const { invoke } = await this.bridge;
       return (await invoke(fn, payload)) as Out<T>;
     } catch (e) {
       return { ok: false, error: (e as Error).message, code: 'unavailable' };
     }
   }
-  getState() {
-    return this.call<{ campaign: Campaign; revision: number; digest: string } | null>('getState');
+  getState(openId?: string) {
+    return this.call<{ campaign: Campaign; revision: number; digest: string } | null>('getState', { openId });
   }
   save(campaign: Campaign, expectedRevision: number | null, action: string) {
     return this.call<{ revision: number; digest: string }>('saveCampaign', { campaign, expectedRevision, action });
@@ -48,31 +48,62 @@ class ForgeBackend implements Backend {
 
 const KEY = 'cutrecall.local.v1';
 
+type ProjectState = { campaign: Campaign; revision: number; digest: string };
+
+function decodeProject(raw: string | null): ProjectState | null {
+  if (!raw) return null;
+  const saved = JSON.parse(raw) as ProjectState;
+  if (saved.campaign.schema !== 'cutrecall.campaign/1' || !Number.isSafeInteger(saved.revision) || campaignDigest(saved.campaign) !== saved.digest) {
+    throw new Error('Saved project failed the integrity check.');
+  }
+  return saved;
+}
+
+// Serialize the read, revision check and write across same-origin tabs.
+function withProjectLock<T>(operation: () => T): Promise<T> {
+  return navigator.locks ? navigator.locks.request(KEY, operation) : Promise.resolve(operation());
+}
+
 class LocalBackend implements Backend {
   readonly kind = 'local' as const;
   async context() {
     const q = new URLSearchParams(location.search);
     return q.get('issue') ? { moduleKey: 'cutrecall-issue-panel', issueKey: q.get('issue')! } : {};
   }
-  async getState(): Promise<Out<{ campaign: Campaign; revision: number; digest: string } | null>> {
+  async getState(openId?: string): Promise<Out<ProjectState | null>> {
     try {
-      const raw = localStorage.getItem(KEY);
-      return { ok: true, data: raw ? JSON.parse(raw) : null };
+      return await withProjectLock(() => {
+        const current = decodeProject(localStorage.getItem(KEY));
+        if (!openId || current?.campaign.id === openId) return { ok: true as const, data: current };
+        const next = decodeProject(localStorage.getItem(KEY + '.' + openId));
+        if (next) {
+          if (current) localStorage.setItem(KEY + '.' + current.campaign.id, JSON.stringify(current));
+          localStorage.setItem(KEY, JSON.stringify(next));
+        }
+        return { ok: true as const, data: next };
+      });
     } catch {
-      return { ok: true, data: null };
+      return { ok: false, error: 'Cannot read saved projects. Check browser storage and reload.', code: 'unavailable' };
     }
   }
   async save(campaign: Campaign, expectedRevision: number | null, _action: string): Promise<Out<{ revision: number; digest: string }>> {
-    const cur = await this.getState();
-    const rev = cur.ok && cur.data ? cur.data.revision : 0;
-    if (expectedRevision !== null && expectedRevision !== rev) return { ok: false, error: `Campaign changed: you edited revision ${expectedRevision}, current is ${rev}.`, code: 'conflict' };
-    const digest = campaignDigest(campaign);
     try {
-      localStorage.setItem(KEY, JSON.stringify({ campaign, revision: rev + 1, digest }));
+      return await withProjectLock<Out<{ revision: number; digest: string }>>(() => {
+        const current = decodeProject(localStorage.getItem(KEY));
+        const switching = current && current.campaign.id !== campaign.id;
+        if (switching && (expectedRevision !== null || localStorage.getItem(KEY + '.' + campaign.id))) {
+          return { ok: false, error: 'Another tab changed the active project. Reload to see it.', code: 'conflict' };
+        }
+        const rev = switching ? 0 : current?.revision ?? 0;
+        if ((expectedRevision ?? 0) !== rev) return { ok: false, error: `Campaign changed: you edited revision ${expectedRevision ?? 0}, current is ${rev}.`, code: 'conflict' };
+        const digest = campaignDigest(campaign);
+        if (switching) localStorage.setItem(KEY + '.' + current.campaign.id, JSON.stringify(current));
+        localStorage.setItem(KEY, JSON.stringify({ campaign, revision: rev + 1, digest }));
+        return { ok: true, data: { revision: rev + 1, digest } };
+      });
     } catch {
-      return { ok: false, error: 'Browser storage is full; the local preview could not save.', code: 'user' };
+      return { ok: false, error: 'Could not save this revision. Check browser storage and try again.', code: 'user' };
     }
-    return { ok: true, data: { revision: rev + 1, digest } };
   }
   async call<T>(fn: string): Promise<Out<T>> {
     return { ok: false, error: `${fn}: not available in the local preview. Install CutRecall in Jira to connect.`, code: 'unavailable' };

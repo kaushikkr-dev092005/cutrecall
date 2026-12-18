@@ -9,7 +9,7 @@ CutRecall is an Atlassian Forge app for Jira that answers four questions when a 
 
 Category: **Apps for Specialized Industries** (film, sports broadcasting, post-production). Codegeist 2026.
 
-> Status: built and tested locally. **Not yet deployed or installed on a Jira site.** See [BUILD_STATUS.md](BUILD_STATUS.md) for what is verified and what is blocked.
+> The redesigned workbench runs locally. An earlier build is installed on a Jira development site. Live Jira, Teamwork Graph and Rovo workflows remain unverified. See [build status](BUILD_STATUS.md).
 
 ## Quick start (local preview, no Atlassian account)
 
@@ -17,17 +17,24 @@ Requires Node 22.18 or later. Node 24 LTS is recommended, because the Forge CLI 
 
 ```sh
 npm ci
-npm run build
-npm run preview --workspace @cutrecall/workbench   # http://localhost:4173
+npm run demo   # builds both bundles and opens a server at http://localhost:4173
 ```
 
-Click **Load sample launch**. The local preview stores data in the browser only and shows every Atlassian integration as disconnected.
+Open [the workbench](http://localhost:4173) and click **Load sample launch**. Press **+1 frame** to see camera frame 252 put the sponsor bumper on hold at output 24. Open **Repair plan** and preview the change. The preview is reversible. **Verify & approve** checks the replacement files.
+
+Your saved projects stay in this browser. Use the CutRecall logo to return to the project library or use the project selector to switch. **Reload sample** restores the original scenario as a simulation. Saving a revision requires confirmation. Local Jira, Teamwork Graph and Rovo integrations remain disconnected.
+
+PowerShell users with script execution disabled can use `npm.cmd` for each command. See the [judge walkthrough](docs/JUDGE.md) for a full demo.
+
+### Portable demo
+
+After the build, run `python tools/package-demo.py`. Extract `dist/CutRecall-local.zip` and run `python start.py` with Python 3.10 or later. The launcher serves only the built workbench on [127.0.0.1:4187](http://127.0.0.1:4187). It needs no npm packages or Atlassian account.
 
 ## Install in Jira
 
 ```sh
 npx forge login                     # Atlassian API token
-npx forge register                  # replaces the placeholder app.id in manifest.yml
+npx forge register                  # only for an independent copy with its own app ID
 npm run build                       # bundles backend/ into src/index.js and builds the Custom UI
 npx forge deploy -e development
 npx forge install -e development --site <site>.atlassian.net --product jira
@@ -61,7 +68,10 @@ All Jira and Teamwork Graph calls run as the signed-in user (`asUser`), so resul
 
 ## Commands
 
+Install the test browser once with `npx playwright install chromium`. Local verification needs no Atlassian credentials.
+
 ```sh
+npm run verify:local       # type check, unit and integration tests, offline verification, build, manifest and Chromium
 npm run check              # strict TypeScript (engine, backend, tools, UI)
 npm run test               # engine + integration tests (vitest, fast-check)
 npm run verify:offline     # recompute reference outcomes and compare with independent answers (Node only)

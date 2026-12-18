@@ -48,7 +48,9 @@ resolver.define('platformCheck', async ({ context }) =>
     const c = context as ForgeContext;
     const checks: Record<string, { status: 'verified' | 'failed'; detail: string }> = {};
     try {
-      await forgeKv.set('probe:last', new Date().toISOString());
+      const probe = new Date().toISOString();
+      await forgeKv.set('probe:last', probe);
+      if (await forgeKv.get('probe:last') !== probe) throw new Error('Storage read did not match the check value. Retry the check.');
       checks['storage'] = { status: 'verified', detail: 'Forge KVS write and read' };
     } catch (e) {
       checks['storage'] = { status: 'failed', detail: (e as Error).message };
@@ -69,9 +71,12 @@ resolver.define('platformCheck', async ({ context }) =>
   }),
 );
 
-resolver.define('getState', async () =>
+resolver.define('getState', async ({ payload }) =>
   wrap(async () => {
-    const s = await svc.currentCampaign(deps);
+    const id = (payload as { openId?: string } | undefined)?.openId;
+    if (id && !/^[A-Za-z0-9_.-]{1,64}$/.test(id)) throw new UserError('Invalid project ID');
+    const s = id ? await svc.loadCampaign(deps, id) : await svc.currentCampaign(deps);
+    if (id && s) await forgeKv.set('campaign:current', id);
     return s ? { campaign: s.campaign, revision: s.revision, digest: s.digest } : null;
   }),
 );

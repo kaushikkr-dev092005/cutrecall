@@ -258,6 +258,11 @@ export interface Campaign {
   readonly campaignIssueKey?: string;
   /** Catalogued deliveries that join the analysis only when a Jira link connects them to the campaign. */
   readonly pendingDeliveries?: readonly Delivery[];
+  /**
+   * As-of clock, ISO instant with offset. Deliveries whose publish time is at or before it are
+   * treated as already public and evaluated at this instant. Absent means planning mode.
+   */
+  readonly asOf?: string;
   readonly notes?: readonly string[];
 }
 

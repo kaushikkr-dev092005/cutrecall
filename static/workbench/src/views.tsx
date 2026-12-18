@@ -1,3 +1,4 @@
+import { CircleCheck, CirclePause, CircleHelp, Clock3, StepBack, StepForward, ScanLine, Crosshair } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import {
   describeInstant,
@@ -15,14 +16,15 @@ import {
 import { assetSprite, renderSprite, type Sprite } from './state.ts';
 
 export const tone = (s: StatusCode): 'hold' | 'review' | 'ok' | 'wait' =>
-  s === 'hold' ? 'hold' : s === 'review-required' ? 'review' : s === 'replacement-awaiting-verification' || s === 'awaiting-approval' ? 'wait' : 'ok';
-const ICON = { hold: '■', review: '?', ok: '✓', wait: '…' } as const;
+  s === 'hold' || s === 'takedown-required' ? 'hold' : s === 'review-required' ? 'review' : s === 'replacement-awaiting-verification' || s === 'awaiting-approval' ? 'wait' : 'ok';
+const ICON = { hold: CirclePause, review: CircleHelp, ok: CircleCheck, wait: Clock3 } as const;
 
 export function StatusLabel({ d }: { d: DeliveryAnalysis }) {
   const t = tone(d.status);
+  const Icon = ICON[t];
   return (
     <span className={`status ${t}`}>
-      <span className="ico" aria-hidden>{ICON[t]}</span>
+      <Icon aria-hidden />
       {d.label}
     </span>
   );
@@ -35,33 +37,30 @@ export function when(iso: string, zone: string) {
 
 export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
   const rows = [...a.deliveries].sort((x, y) => parseInstant(x.delivery.publishAt) - parseInstant(y.delivery.publishAt));
-  const ship = rows.filter((d) => tone(d.status) === 'ok').length;
+  const ship = a.canShip.length;
+  const waiting = a.counts['replacement-awaiting-verification'] + a.counts['awaiting-approval'];
   return (
     <section aria-labelledby="board-h">
-      <div className="row" style={{ marginBottom: 8 }}>
-        <h2 id="board-h" style={{ margin: 0 }}>What can still go out on time?</h2>
+      <div className="row board-head">
+        <h2 id="board-h">Deliveries <span className="count">{rows.length}</span></h2>
         {preview && <span className="badge preview">Repair preview · not applied</span>}
-        <span className="muted" data-testid="ship-count">
-          {ship} of {rows.length} ready under checked rules · {a.counts.hold} hold · {a.counts['review-required']} review · {a.counts['replacement-awaiting-verification'] + a.counts['awaiting-approval']} waiting on evidence
-        </span>
+        <div className="row" data-testid="ship-count" aria-live="polite">
+          <span className="stat hold">{a.counts.hold} on hold</span>
+          <span className="stat ok">{ship} ready</span>
+          {a.counts['review-required'] > 0 && <span className="stat review">{a.counts['review-required']} to review</span>}
+          {waiting > 0 && <span className="stat wait">{waiting} awaiting evidence</span>}
+          {a.counts['takedown-required'] > 0 && <span className="stat hold">{a.counts['takedown-required']} need takedown</span>}
+          {a.counts.published > 0 && <span className="stat ok">{a.counts.published} published</span>}
+        </div>
       </div>
-      <div className="board" role="list">
-        {rows.map((d) => {
+      <div className="board">
+        {rows.map(d => {
           const w = when(d.delivery.publishAt, d.delivery.zone);
-          return (
-            <button key={d.delivery.id} role="listitem" className={`dcard ${tone(d.status)}`} aria-pressed={selected === d.delivery.id} onClick={() => onSelect(d.delivery.id)} data-testid={`card-${d.delivery.id}`} data-status={d.status}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>{d.delivery.label}</strong>
-                <span className="tc small" title={`${w.date} ${w.local} · ${w.utc}`}>{w.local.slice(0, 5)} · {w.utc}</span>
-              </div>
-              <StatusLabel d={d} />
-              <span className="small">{d.headline}</span>
-              <span className="small muted">
-                {d.editKey} · {d.delivery.outlet} · {d.delivery.region}
-                {d.nextOwner ? ` · next: ${d.nextOwner.name}` : ''}
-              </span>
-            </button>
-          );
+          return <button key={d.delivery.id} className={`dcard ${tone(d.status)}`} aria-pressed={selected === d.delivery.id} onClick={() => onSelect(d.delivery.id)} data-testid={`card-${d.delivery.id}`} data-status={d.status}>
+            <span className="row"><strong>{d.delivery.label}</strong><span className="time" title={w.date + ' ' + w.local + ' · ' + w.utc}><Clock3 />{w.local.slice(0, 5)}</span></span>
+            <StatusLabel d={d} />
+            <span className="small muted">{tone(d.status) === 'ok' && !d.published ? d.outsidePolicy.length ? 'Outside the active window' : 'No restricted output frames' : d.headline}</span>
+          </button>;
         })}
       </div>
     </section>
@@ -85,99 +84,73 @@ function sourceUses(a: CampaignAnalysis, rootKey: string, asset: string): { rang
   return union(frames).map((range) => ({ range, label: `${e.label} shows source ${inclusiveLabel(range)}`, depth }));
 }
 
-export function Timeline({ a, restrictionId, selected, onSelect, onFrame, zoom }: { a: CampaignAnalysis; restrictionId: string; selected?: string; onSelect: (id: string) => void; onFrame: (id: string, f: number) => void; zoom: 'restriction' | 'full' }) {
-  const r = a.index.campaign.restrictions.find((x) => x.id === restrictionId);
-  if (!r) return <div className="empty">No restriction defined.</div>;
-  const asset = a.index.assets.get(`${r.asset.id}@${r.asset.revision}`);
-  const total = asset?.available.end ?? Math.max(r.span.end + 50, 300);
-  const view: Span = zoom === 'full' ? { start: 0, end: total } : { start: Math.max(0, r.span.start - 36), end: Math.min(total, r.span.end + 60) };
-  const W = 1000, L = 150, rowH = 26;
-  const sx = (f: number) => L + ((f - view.start) / (view.end - view.start)) * (W - L - 8);
-  const rows = a.deliveries;
-  const H = 60 + rows.length * rowH + 30 + rows.length * rowH + 20;
+function inspectedFrame(d: DeliveryAnalysis, frame: number | null) {
+  return frame ?? d.affectedSpans[0]?.start ?? d.outsidePolicy[0]?.outputSpans[0]?.start ?? d.reviews[0]?.span.start ?? 0;
+}
+
+export function Timeline({ a, restrictionId, selected, onSelect, onFrame, zoom, frame }: { a: CampaignAnalysis; restrictionId: string; selected?: string; onSelect: (id: string) => void; onFrame: (id: string, f: number) => void; zoom: 'restriction' | 'full'; frame: number | null }) {
+  const r = a.index.campaign.restrictions.find(x => x.id === restrictionId)!;
+  const key = r.asset.id + '@' + r.asset.revision;
+  const asset = a.index.assets.get(key);
+  const total = asset?.available ?? { start: 0, end: Math.max(300, r.span.end + 50) };
+  const view = zoom === 'full' ? total : { start: Math.max(total.start, r.span.start - 36), end: Math.min(total.end, r.span.end + 60) };
+  const rows = useMemo(() => [...a.deliveries].sort((x, y) => parseInstant(x.delivery.publishAt) - parseInstant(y.delivery.publishAt))
+    .map(d => ({ d, dur: a.index.edit(d.editKey)?.duration ?? 0, uses: sourceUses(a, d.editKey, key) })), [a, key]);
+  const maximum = Math.max(1, ...rows.map(x => x.dur));
+  const percent = (value: number) => value * 100 + '%';
+  const sx = (n: number) => (n - view.start) / Math.max(1, view.end - view.start);
+  const ox = (n: number) => n / maximum;
+  const style = (span: Span, scale: typeof sx) => ({ left: percent(scale(span.start)), width: percent(scale(span.end) - scale(span.start)) });
+  const tick = Math.max(1, Math.ceil((view.end - view.start) / 9 / 6)) * 6;
   const ticks: number[] = [];
-  const step = view.end - view.start > 200 ? 24 : 12;
-  for (let f = Math.ceil(view.start / step) * step; f <= view.end; f += step) ticks.push(f);
-  const minW = (s: Span) => Math.max(2, sx(s.end) - sx(s.start));
-  const outTop = 60 + rows.length * rowH + 30;
-  const maxDur = Math.max(...rows.map((d) => a.index.edit(d.editKey)?.duration ?? 0), 1);
-  const ox = (f: number) => L + (f / maxDur) * (W - L - 48);
-  return (
-    <section className="timeline card" aria-labelledby="tl-h">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 id="tl-h" style={{ margin: 0 }}>{asset?.label ?? r.asset.id} on one ruler</h2>
-        <span className="small muted tc">restricted {inclusiveLabel(r.span)} (end {r.span.end} exclusive) · {r.span.end - r.span.start} frames</span>
-      </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Source frames ${view.start} to ${view.end} with restricted frames ${inclusiveLabel(r.span)} and each delivery's use`}>
-        <defs>
-          <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="6" height="6" fill="var(--hold-subtle)" />
-            <line x1="0" y1="0" x2="0" y2="6" stroke="var(--hold)" strokeWidth="2" />
-          </pattern>
-          <pattern id="unk" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-            <rect width="6" height="6" fill="var(--warn-subtle)" />
-            <line x1="0" y1="0" x2="0" y2="6" stroke="var(--warn)" strokeWidth="2" />
-          </pattern>
-        </defs>
-        <text x={4} y={14} fontSize={11} fill="var(--text-subtle)">SOURCE FRAMES</text>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={sx(t)} x2={sx(t)} y1={20} y2={H - 20} stroke="var(--border)" />
-            <text x={sx(t)} y={14} fontSize={10} textAnchor="middle" className="tc" fill="var(--text-subtlest)">{t}</text>
-          </g>
-        ))}
-        <rect x={sx(r.span.start)} y={22} width={minW(r.span)} height={20} fill="url(#hatch)" stroke="var(--hold)" />
-        <text x={sx(r.span.start) + 4} y={36} fontSize={11} fontWeight={700} fill="var(--hold-text)">HOLD {inclusiveLabel(r.span)}</text>
-        <line x1={sx(r.span.end)} x2={sx(r.span.end)} y1={20} y2={60 + rows.length * rowH} stroke="var(--hold)" strokeWidth={1.5} strokeDasharray="3 2" />
-        <text x={sx(r.span.end) + 3} y={54} fontSize={10} fill="var(--hold-text)" className="tc">end {r.span.end}</text>
-        {rows.map((d, i) => {
-          const y = 60 + i * rowH;
-          const uses = sourceUses(a, d.editKey, `${r.asset.id}@${r.asset.revision}`);
-          return (
-            <g key={d.delivery.id} onClick={() => onSelect(d.delivery.id)} style={{ cursor: 'pointer' }}>
-              <rect x={0} y={y} width={W} height={rowH - 2} fill={selected === d.delivery.id ? 'var(--info-subtle)' : 'transparent'} />
-              <text x={4} y={y + 16} fontSize={12} fill="var(--text)">{d.delivery.label}</text>
-              {uses.map((u, j) => {
-                const vis = { start: Math.max(view.start, u.range.start), end: Math.min(view.end, u.range.end) };
-                if (vis.end <= vis.start) return null;
-                return <rect key={j} x={sx(vis.start)} y={y + 4} width={minW(vis)} height={rowH - 10} rx={3} fill="var(--track)" stroke="var(--track-strong)"><title>{`${u.label}: source ${inclusiveLabel(u.range)}`}</title></rect>;
-              })}
-              {uses.length === 0 && <text x={L} y={y + 16} fontSize={11} fill="var(--text-subtlest)">does not use this source</text>}
-            </g>
-          );
-        })}
-        <text x={4} y={outTop - 8} fontSize={11} fill="var(--text-subtle)">OUTPUT FRAMES (each delivery, own timeline)</text>
-        {rows.map((d, i) => {
-          const y = outTop + i * rowH;
-          const e = a.index.edit(d.editKey);
-          const dur = e?.duration ?? 0;
-          const review = d.reviews.map((x) => x.span);
-          const uncertain = d.violations.filter((v) => v.certainty !== 'exact').flatMap((v) => v.outputSpans);
-          return (
-            <g key={d.delivery.id}>
-              <text x={4} y={y + 16} fontSize={12} fill="var(--text)">{d.delivery.label}</text>
-              <rect x={ox(0)} y={y + 6} width={Math.max(1, ox(dur) - ox(0))} height={rowH - 12} rx={2} fill="var(--neutral)" onClick={() => onSelect(d.delivery.id)} style={{ cursor: 'pointer' }} />
-              {d.outsidePolicy.flatMap((f) => f.outputSpans).map((s, j) => <rect key={`o${j}`} x={ox(s.start)} y={y + 6} width={Math.max(2, ox(s.end) - ox(s.start))} height={rowH - 12} fill="none" stroke="var(--warn-text)" strokeDasharray="2 2"><title>{`uses restricted frames at ${inclusiveLabel(s)}, outside the active window`}</title></rect>)}
-              {[...review, ...uncertain].map((s, j) => <rect key={`r${j}`} x={ox(s.start)} y={y + 6} width={Math.max(2, ox(s.end) - ox(s.start))} height={rowH - 12} fill="url(#unk)"><title>{`review required at ${inclusiveLabel(s)}`}</title></rect>)}
-              {d.affectedSpans.map((s, j) => (
-                <g key={`h${j}`} onClick={() => onFrame(d.delivery.id, s.start)} style={{ cursor: 'pointer' }} data-testid={`hold-${d.delivery.id}-${s.start}`}>
-                  <rect x={ox(s.start)} y={y + 3} width={Math.max(3, ox(s.end) - ox(s.start))} height={rowH - 6} fill="var(--hold)" />
-                  <text x={ox(s.end) + 4} y={y + 16} fontSize={10} className="tc" fill="var(--hold-text)">{inclusiveLabel(s)}</text>
-                </g>
-              ))}
-              <text x={W - 4} y={y + 16} fontSize={10} fill="var(--text-subtlest)" className="tc" textAnchor="end">{dur}f</text>
-            </g>
-          );
-        })}
-      </svg>
-      <div className="legend">
-        <span><span className="sw" style={{ background: 'var(--track)', border: '1px solid var(--track-strong)' }} />source range used</span>
-        <span><span className="sw" style={{ background: 'var(--hold)' }} />hold: restricted frames reach output</span>
-        <span><span className="sw" style={{ border: '1px dashed var(--warn-text)' }} />restricted, outside active window</span>
-        <span><span className="sw" style={{ background: 'repeating-linear-gradient(-45deg,var(--warn) 0 2px,var(--warn-subtle) 2px 5px)' }} />unresolved or uncertain</span>
-      </div>
-    </section>
-  );
+  for (let f = Math.ceil(view.start / tick) * tick; f < view.end; f += tick) ticks.push(f);
+  const active = rows.find(row => row.d.delivery.id === selected);
+  const source = active && resolveFrame(a.index, active.d.editKey, inspectedFrame(active.d, frame));
+  const marker = source?.kind === 'asset' && source.asset === key ? source.frame : null;
+  return <section className="timeline" aria-label="Source and output frames">
+    <div className="track-heading"><b>Source frames</b><span className="tc">{asset?.label.split(' · ')[0]} · <em>{inclusiveLabel(r.span)} restricted</em></span></div>
+    <div className="track-row ruler"><span>Delivery</span><div className="scale">
+      {ticks.map(t => <span key={t} style={{ left: percent(sx(t)) }}>{t}</span>)}
+    </div><span>Source</span></div>
+    {rows.map(({ d, dur, uses }) => {
+      const current = d.delivery.id === selected;
+      return <button className="track-row" key={d.delivery.id} aria-pressed={current} onClick={() => onSelect(d.delivery.id)}>
+        <span>{d.delivery.label}</span>
+        <span className="rail">
+          <span className="zone" style={style(r.span, sx)} />
+          {uses.map(({ range, label }, i) => <span className="bar used" key={i} title={label} style={style(range, sx)} />)}
+          {d.violations.filter(f => f.restrictionId === r.id).flatMap(f => f.sourceFrames.map((span, i) =>
+            <span className={'bar ' + (f.certainty === 'exact' ? 'blocked' : 'uncertain')} key={f.id + i} style={style(span, sx)} />))}
+          {d.outsidePolicy.filter(f => f.restrictionId === r.id).flatMap(f => f.sourceFrames).map((span, i) => <span className="bar outside" key={i} style={style(span, sx)} />)}
+          {current && marker !== null && <span className="playhead" style={{ left: percent(sx(marker + .5)) }} />}
+        </span>
+        <span title={uses.map(u => u.label).join(', ')}>{dur > 20000 ? 'Partial' : uses.length === 1 ? inclusiveLabel(uses[0]!.range) : uses.length ? uses.length + ' spans' : d.reviews.length ? 'Unknown' : 'No use'}</span>
+      </button>;
+    })}
+    <div className="track-heading"><b>Output frames</b><span className="tc">0 – {maximum - 1}</span></div>
+    {rows.map(({ d, dur }) => {
+      const current = d.delivery.id === selected;
+      const uncertain = [...d.reviews.map(x => x.span), ...d.violations.filter(v => v.certainty !== 'exact').flatMap(v => v.outputSpans)];
+      return <button className="track-row output" key={d.delivery.id} aria-pressed={current} onClick={ev => {
+        const rail = ev.currentTarget.querySelector('.rail')!.getBoundingClientRect();
+        const n = Math.floor((ev.clientX - rail.left) * maximum / rail.width);
+        if (ev.detail && n >= 0 && n < dur) onFrame(d.delivery.id, n);
+        else onSelect(d.delivery.id);
+      }}>
+        <span>{d.delivery.label}</span>
+        <span className="rail">
+          <span className="bar duration" style={{ width: percent(ox(dur)) }} />
+          {d.outsidePolicy.flatMap(x => x.outputSpans).map((span,i) => <span key={i} className="bar outside" style={style(span, ox)} />)}
+          {uncertain.map((span,i) => <span key={i} className="bar uncertain" style={style(span, ox)} />)}
+          {union(d.violations.filter(v => v.certainty === 'exact').flatMap(v => v.outputSpans)).map((span,i) => <span key={i} className="bar blocked" style={style(span, ox)} title={'Hold at output ' + inclusiveLabel(span)}
+            data-testid={`hold-${d.delivery.id}-${span.start}`} onClick={ev => { ev.stopPropagation(); onFrame(d.delivery.id, span.start); }} />)}
+          {current && <span className="playhead" style={{ left: percent(ox(inspectedFrame(d, frame) + .5)) }} />}
+        </span>
+        <span className={tone(d.status) === 'hold' ? 'exposed' : ''}>{d.affectedSpans.length ? d.affectedSpans.map(inclusiveLabel).join(', ') : dur + 'f'}</span>
+      </button>;
+    })}
+    <div className="legend"><span><i className="used" />Source used</span><span><i className="blocked" />Hold</span><span><i className="outside" />Outside window</span><span><i className="uncertain" />Review</span></div>
+  </section>;
 }
 
 export function FrameView({ sprite, frame, label, sub, restricted, empty }: { sprite: Sprite | null; frame: number | null; label: string; sub: string; restricted?: boolean; empty?: string }) {
@@ -207,11 +180,11 @@ export function FrameView({ sprite, frame, label, sub, restricted, empty }: { sp
 export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: { a: CampaignAnalysis; bundle: SampleBundle | null; deliveryId?: string; frame: number | null; setFrame: (f: number) => void; siteUrl?: string }) {
   const d = a.deliveries.find((x) => x.delivery.id === deliveryId) ?? a.deliveries[0];
   const e = d ? a.index.edit(d.editKey) : undefined;
-  const f = frame ?? d?.affectedSpans[0]?.start ?? d?.outsidePolicy[0]?.outputSpans[0]?.start ?? 0;
+  const f = d ? inspectedFrame(d, frame) : 0;
   const trace = useMemo(() => (d && e ? resolveFrame(a.index, d.editKey, f) : null), [a, d, e, f]);
   useEffect(() => {
     const k = (ev: KeyboardEvent) => {
-      if (!e || (ev.target as HTMLElement)?.tagName === 'INPUT' || (ev.target as HTMLElement)?.tagName === 'SELECT') return;
+      if (!e || ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || (ev.target as HTMLElement)?.closest('input, select, textarea, dialog, [role="tab"], [contenteditable]')) return;
       if (ev.key === 'ArrowRight' || ev.key === '.') setFrame(Math.min(e.duration - 1, f + 1));
       if (ev.key === 'ArrowLeft' || ev.key === ',') setFrame(Math.max(0, f - 1));
     };
@@ -227,32 +200,34 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
   const w = when(d.delivery.publishAt, d.delivery.zone);
   const lift = restriction?.before ? when(restriction.before, d.delivery.zone) : null;
   const renderMatchesTimeline = d.verification.ok;
-  const first = d.violations[0];
+
   return (
-    <aside className="card" aria-labelledby="insp-h" data-testid="inspector">
+    <aside className="card inspector" aria-labelledby="insp-h" data-testid="inspector">
+      <div className="eyebrow"><ScanLine />Frame inspector</div>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 id="insp-h" style={{ margin: 0 }}>{d.delivery.label}</h2>
         <StatusLabel d={d} />
       </div>
-      <p className="small" style={{ margin: '4px 0 8px' }} data-testid="inspector-headline">{d.headline}</p>
+      <p className="small" style={{ margin: '5px 0 16px' }} data-testid="inspector-headline">{d.headline}</p>
       <div className="frames">
         <FrameView sprite={src} frame={srcFrame} label={trace?.kind === 'asset' ? trace.asset.split('@')[0]! : trace?.kind === 'gap' ? 'gap' : 'unknown'} sub={trace?.kind === 'asset' ? `source frame ${srcFrame} · ${timecode(srcFrame!, e.rate)}` : trace?.kind === 'gap' ? 'black leader / gap' : (trace as { reason?: string })?.reason ?? ''} restricted={restricted} empty={trace?.kind === 'gap' ? 'Gap: no source footage' : undefined} />
         <FrameView sprite={out} frame={f} label={out ? out.label : 'render'} sub={`output frame ${f} · ${timecode(f, e.rate)}${out && !renderMatchesTimeline ? ' · file is NOT this timeline' : ''}`} restricted={restricted && renderMatchesTimeline} empty={d.delivery.render ? 'No viewing proxy for this file' : 'No render attached for this revision'} />
       </div>
-      <div className="row" style={{ marginTop: 6 }}>
-        <button className="btn subtle" onClick={() => setFrame(Math.max(0, f - 1))} aria-label="Previous output frame">◀ frame</button>
-        <input type="number" aria-label="Output frame" value={f} min={0} max={e.duration - 1} onChange={(ev) => setFrame(Math.max(0, Math.min(e.duration - 1, Number(ev.target.value) || 0)))} />
-        <button className="btn subtle" onClick={() => setFrame(Math.min(e.duration - 1, f + 1))} aria-label="Next output frame">frame ▶</button>
-        {d.affectedSpans[0] && <button className="btn subtle" onClick={() => setFrame(d.affectedSpans[0]!.start)}>First affected</button>}
-        <span className="small muted"><span className="kbd">←</span> <span className="kbd">→</span> step</span>
+      <input className="scrub" type="range" aria-label="Scrub output frames" min={0} max={Math.max(0, e.duration - 1)} value={f} onChange={ev => setFrame(+ev.target.value)} />
+      <div className="row transport">
+        <button className="icon-btn" disabled={!f} onClick={() => setFrame(f - 1)} aria-label="Previous output frame"><StepBack /></button>
+        <input type="number" aria-label="Output frame" value={f} min={0} max={e.duration - 1} onChange={ev => setFrame(Math.max(0, Math.min(e.duration - 1, Math.trunc(Number(ev.target.value)) || 0)))} />
+        <button className="icon-btn" disabled={f >= e.duration - 1} onClick={() => setFrame(f + 1)} aria-label="Next output frame"><StepForward /></button>
+        <span className="grow" />
+        {d.affectedSpans[0] && <button className="btn subtle" onClick={() => setFrame(d.affectedSpans[0]!.start)}><Crosshair />First affected</button>}
       </div>
-      <p className="small muted" style={{ margin: '4px 0' }}>Images are labeled JPEG viewing proxies. Verification uses decoded-frame hashes of the original files.</p>
-      <h3>Path</h3>
+      <p className="small muted">JPEG previews · Verification uses original file hashes.</p>
+      <h3>Frame path</h3>
       <div className="path" data-testid="path">
-        {(first?.path ?? trace?.path ?? []).length ? (
+        {(trace?.path ?? []).length ? (
           <>
             <span className="node cr">{trace?.kind === 'asset' ? `${trace.asset.split('@')[0]} [${srcFrame}]` : restriction ? `${restriction.asset.id} [${inclusiveLabel(restriction.span)}]` : 'source'}</span>
-            {[...(first?.path ?? trace?.path ?? [])].reverse().map((s, i) => (
+            {[...(trace?.path ?? [])].reverse().map((s, i) => (
               <span key={i} className="row" style={{ gap: 4 }}>
                 <span aria-hidden>→</span>
                 <span className="node cr" title={`${s.mapping}; placed at output ${inclusiveLabel(s.parentSpan)}`}>
@@ -274,8 +249,8 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
           <span className="muted">No restricted path in this delivery.</span>
         )}
       </div>
-      <p className="small muted" style={{ margin: '4px 0' }}>Dashed: editorial edges kept by CutRecall. Blue: Atlassian work items.</p>
-      <h3>Why</h3>
+      <div className="next small"><strong>{d.nextOwner?.name ?? 'Next step'}</strong> · {d.nextAction}</div>
+      <details className="why"><summary>Decision details</summary>
       <ul className="small" style={{ paddingLeft: 18, margin: 0 }}>
         {d.reasons.map((x, i) => <li key={i}>{x}</li>)}
       </ul>
@@ -286,6 +261,7 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
         <dt className="muted">Render</dt><dd style={{ margin: 0 }}>{d.verification.label}</dd>
         <dt className="muted">Owner</dt><dd style={{ margin: 0 }}>{d.nextOwner?.name ?? 'unassigned'} · {d.nextAction}</dd>
       </dl>
+      </details>
       <details>
         <summary>What was checked ({d.checked.length})</summary>
         <ul className="small" style={{ paddingLeft: 18 }}>{d.checked.map((x, i) => <li key={i}>{x}</li>)}</ul>

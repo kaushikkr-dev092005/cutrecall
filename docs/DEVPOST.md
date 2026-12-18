@@ -17,7 +17,7 @@ Post-production teams cut one shoot into many versions: a launch film, social cu
 ## What it does
 
 - Reads ordinary OpenTimelineIO timelines and maps a restricted source interval to exact output frames, through nested sequences, retimes, reverses, freezes, layers and transitions, with exact rational frame rates.
-- Applies time, region and outlet rules per delivery and shows five distinct states: Hold, Review required, Replacement awaiting verification, Awaiting approval, Ready under checked rules. Every negative result lists what was checked.
+- Applies time, region and outlet rules per delivery and distinguishes holds, reviews, pending verification or approval, ready cuts and already published deliveries. The publication clock flags simulated takedown needs. Every negative result lists what was checked.
 - Computes the minimum-cost repair (proven optimal by branch-and-bound on normal campaigns), contrasts it with delaying release, and previews it on a sandbox copy without changing anything.
 - **Generational Recall:** follows a frame through renders that were re-imported into other edits, using provenance manifests with a parent hash chain. Missing or broken lineage forces review instead of a clean result.
 - Rejects a stale export: a corrected timeline paired with the old file is refused, and decoded frames show the restricted pixels are still there.
@@ -37,7 +37,7 @@ Forge (Custom UI, resolvers, KVS, Rovo agent and actions), React, a pure TypeScr
 
 - 0 false holds and 0 misses on both labeled projects, against 1 and 2 false holds for a source-only baseline.
 - 960 kit frames and 4,454 frames across both projects re-decoded and matched.
-- 93 engine and contract tests, 7 browser tests, 500-case oracle and 400-case solver property tests, and 11 defects found and fixed by an independent adversarial review.
+- 103 engine and contract tests, 15 browser tests, 500-case oracle and 400-case solver property tests, and 11 defects found and fixed by an independent adversarial review.
 
 ## What's next
 

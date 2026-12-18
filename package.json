@@ -12,6 +12,8 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "demo": "npm run build && npm run preview --workspace @cutrecall/workbench",
+    "verify:local": "npm run check && npm test && npm run verify:offline && npm run build && npm run validate:manifest && npm run test:e2e",
     "check": "tsc -p tsconfig.json && npm run check --workspace @cutrecall/workbench",
     "test": "npm run test:engine && npm run test:integration",
     "test:engine": "vitest run --project engine",

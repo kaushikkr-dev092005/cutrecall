@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { ArrowRight, Download, Eye, FileVideo, GitBranch } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   addDelivery,
   alignSequences,
@@ -48,7 +49,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
   const c = s.working!;
   const costs = { ...c.costModel, ...opts.costs };
   const delay = useMemo(() => planRepairs(c, { ...opts, mode: 'allow-rescheduling' }, a), [c, opts, a]);
-  const holds = a.deliveries.filter((d) => d.status === 'hold');
+  const holds = a.deliveries.filter((d) => d.status === 'hold' || d.status === 'takedown-required');
   const setCost = (k: keyof typeof costs, v: number) => setOpts({ ...opts, costs: { ...opts.costs, [k]: Math.max(0, v) } });
   const toggle = (list: readonly string[] | undefined, id: string) => (list?.includes(id) ? list.filter((x) => x !== id) : [...(list ?? []), id]);
   const handoff = () => {
@@ -69,9 +70,10 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
           <label><input type="radio" name="mode" checked={(opts.mode ?? 'preserve-launch') === 'preserve-launch'} onChange={() => setOpts({ ...opts, mode: 'preserve-launch' })} /> Preserve launch times</label>
           <label><input type="radio" name="mode" checked={opts.mode === 'allow-rescheduling'} onChange={() => setOpts({ ...opts, mode: 'allow-rescheduling' })} /> Allow rescheduling</label>
         </div>
-        <button className={`btn ${previewOn ? 'primary' : ''}`} onClick={() => onPreview(!previewOn)} disabled={!plan.after} data-testid="preview-toggle">{previewOn ? 'Hide preview' : 'Preview after repair'}</button>
-        <button className="btn subtle" onClick={handoff} disabled={!plan.chosen.length}>Download editor handoff</button>
+        <button className="btn primary" onClick={() => onPreview(!previewOn)} disabled={!plan.after} data-testid="preview-toggle"><Eye />{previewOn ? 'Hide preview' : 'Preview after repair'}</button>
+        <button className="btn subtle" onClick={handoff} disabled={!plan.chosen.length}><Download />Download editor handoff</button>
       </div>
+      {a.counts['takedown-required'] > 0 && <div className="banner warn small">Published files need a separate takedown or replacement. A repair preview only changes the proposed edit.</div>}
       {!holds.length && !plan.requirements.length ? (
         <div className="banner ok" style={{ marginTop: 8 }}>No prohibited occurrences under the current rules. Nothing to repair.</div>
       ) : (
@@ -114,7 +116,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
                     <tr key={d.delivery.id}>
                       <td>{d.delivery.label}</td>
                       <td className="tc">{d.affectedSpans.map(inclusiveLabel).join(', ')}</td>
-                      <td>{r ? r.label : d.delivery.latestPublishAt ? 'not within allowed window' : 'fixed publication time'}</td>
+                      <td>{d.published ? 'Already published' : r ? r.label : d.delivery.latestPublishAt ? 'not within allowed window' : 'fixed publication time'}</td>
                     </tr>
                   );
                 })}
@@ -124,7 +126,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
             <div className="row small">
               {(['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport'] as const).map((k) => (
                 <label key={k} className="row" style={{ gap: 4 }}>
-                  {k}
+                  {{ sharedEdit: 'Shared edit', substitute: 'Substitution', slip: 'Slip', trim: 'Trim', reschedule: 'Reschedule', reExport: 'Re-export' }[k]}
                   <input type="number" min={0} step={0.5} value={costs[k]} onChange={(e) => setCost(k, Number(e.target.value))} aria-label={`${k} cost`} />
                 </label>
               ))}
@@ -186,15 +188,22 @@ export function VerifyPanel({ s, a, deliveryId }: { s: S; a: CampaignAnalysis; d
   const onLocalRender = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
-    const sha = await hashFile(f);
-    setBusy(false);
-    s.apply((x) => attachRender(x, d.delivery.id, sha, f.name, 'local file', new Date().toISOString()), `Attach ${f.name} to ${d.delivery.label}`);
+    setMsg('');
+    try {
+      const sha = await hashFile(f);
+      s.apply((x) => attachRender(x, d.delivery.id, sha, f.name, 'local file', new Date().toISOString()), `Attach ${f.name} to ${d.delivery.label}`);
+    } catch (e) {
+      setMsg('Unable to hash the file on this device. ' + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
   const v = d.verification;
   return (
     <div className="panel grid2" data-testid="verify-panel">
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>{d.delivery.label}: timeline and render</h3>
+        <h2><FileVideo /> {d.delivery.label}</h2>
+        <p className="small">Attached render <strong className="tc">{d.delivery.render?.fileName ?? 'None'}</strong></p>
         <p className="small">Timeline <strong className="tc">{d.editKey}</strong>{a.index.edit(d.editKey)?.derivedFrom ? ` (derived: ${a.index.edit(d.editKey)!.derivedFrom!.change})` : ''}</p>
         <div className="row">
           <label className="small" htmlFor="tl-pick">Timeline</label>
@@ -209,9 +218,9 @@ export function VerifyPanel({ s, a, deliveryId }: { s: S; a: CampaignAnalysis; d
             <option value="">Attach a sample render…</option>
             {renders.map((r) => <option key={r.file} value={r.file}>{r.file}</option>)}
           </select>
-          <label className="btn subtle">
+          <label className="btn subtle file-picker">
             Hash a local file…
-            <input type="file" accept="video/*,.mov,.mxf,.mp4" style={{ display: 'none' }} onChange={(e) => onLocalRender(e.target.files?.[0])} />
+            <input className="sr-only" aria-label="Hash a local file" disabled={busy} type="file" accept="video/*,.mov,.mxf,.mp4" onChange={e => { void onLocalRender(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
           {busy && <span className="small">hashing on this device…</span>}
         </div>
@@ -234,6 +243,7 @@ export function VerifyPanel({ s, a, deliveryId }: { s: S; a: CampaignAnalysis; d
           <input type="text" aria-label="Reviewer name" value={reviewer} onChange={(e) => setReviewer(e.target.value)} />
           <button
             className="btn primary"
+            disabled={busy || d.published || !reviewer.trim()}
             data-testid="approve"
             onClick={() => {
               const opened = a.campaignDigest;
@@ -293,7 +303,8 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
   const init = d ? wallTime(parseInstant(d.publishAt), d.zone) : { date: '2026-12-20', time: '17:30:00' };
   const [date, setDate] = useState(init.date);
   const [time, setTime] = useState(init.time);
-  const [choice, setChoice] = useState<number>(0);
+  const [choice, setChoice] = useState<number | null>(null);
+  useEffect(() => { setChoice(null); }, [date, time, did]);
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [target, setTarget] = useState<string>('__new');
@@ -324,7 +335,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
   };
   return (
     <div className="panel" data-testid="challenge-panel">
-      <div className="banner info small">Change anything below. Every result is recomputed from the data. Reset only reloads the local sample; it never deletes Jira work.</div>
+      <div className="banner info small">Test a scenario or import a cut. Use Return to saved to discard the simulation. Jira work items stay unchanged.</div>
       <div className="grid2">
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Scenarios</h3>
@@ -359,9 +370,9 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
           </div>
           <button
             className="btn primary"
-            disabled={res.kind === 'nonexistent' || !d}
+            disabled={res.kind === 'nonexistent' || (res.kind === 'ambiguous' && choice === null) || !d}
             onClick={() => {
-              const inst = res.kind === 'ok' ? res.instant : res.kind === 'ambiguous' ? res.options[choice]!.instant : null;
+              const inst = res.kind === 'ok' ? res.instant : res.kind === 'ambiguous' && choice !== null ? res.options[choice]!.instant : null;
               if (inst !== null && d) s.apply((x) => setPublishAt(x, d.id, toIsoInZone(inst, d.zone)), `Move ${d.label} to ${toIsoInZone(inst, d.zone)}`);
             }}
             data-testid="apply-time"
@@ -372,8 +383,8 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
             <>
               <h3>Region and outlet</h3>
               <div className="row">
-                <input type="text" aria-label="Region" defaultValue={d.region} id="rg" style={{ width: 70 }} />
-                <input type="text" aria-label="Outlet" defaultValue={d.outlet} id="ol" style={{ width: 120 }} />
+                <input type="text" aria-label="Region" key={'region' + did + d.region} defaultValue={d.region} id="rg" style={{ width: 70 }} />
+                <input type="text" aria-label="Outlet" key={'outlet' + did + d.outlet} defaultValue={d.outlet} id="ol" style={{ width: 120 }} />
                 <button className="btn" onClick={() => s.apply((x) => setRegionOutlet(x, d.id, (document.getElementById('rg') as HTMLInputElement).value, (document.getElementById('ol') as HTMLInputElement).value), `Region/outlet for ${d.label}`)}>Apply</button>
               </div>
             </>
@@ -383,8 +394,8 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
               <h3>Restriction lift</h3>
               <div className="row small">
                 <span className="tc">{r.before ? describeInstant(parseInstant(r.before), c.zone).local : 'none'}</span>
-                <button className="btn subtle" onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) + 15 * 60_000, c.zone)), 'Lift +15 min')}>+15 min</button>
-                <button className="btn subtle" onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) - 15 * 60_000, c.zone)), 'Lift −15 min')}>−15 min</button>
+                <button className="btn subtle" disabled={!r.before} onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) + 15 * 60_000, c.zone)), 'Lift +15 min')}>+15 min</button>
+                <button className="btn subtle" disabled={!r.before} onClick={() => r.before && s.apply((x) => setRestrictionLift(x, r.id, toIsoInZone(parseInstant(r.before!) - 15 * 60_000, c.zone)), 'Lift −15 min')}>−15 min</button>
               </div>
             </>
           )}
@@ -392,7 +403,17 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Import an unfamiliar timeline</h3>
           <p className="small muted">Any OpenTimelineIO JSON file. No CutRecall metadata is required; unknown media must be mapped before it counts.</p>
-          <input type="file" accept=".otio,.json" aria-label="OTIO file" data-testid="otio-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setFile({ name: f.name, text: await f.text() }); }} />
+          <input type="file" accept=".otio,.json" aria-label="OTIO file" data-testid="otio-file" onChange={async e => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            e.target.value = '';
+            setFile(null);
+            setMapping({});
+            setMsg('');
+            if (f.size > 10 * 1024 * 1024) return setMsg('Choose an OTIO file up to 10 MB.');
+            try { setFile({ name: f.name, text: await f.text() }); }
+            catch { setMsg('Unable to read that timeline. Choose the file again.'); }
+          }} />
           {imported && !imported.ok && <Err msg={imported.errors.map((x) => `${x.path || 'file'}: ${x.message}`).join('; ')} />}
           {imported?.ok && (
             <div className="small" data-testid="import-preview">
@@ -442,7 +463,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
           <Err msg={msg} />
           <h3>Results now</h3>
           <ul className="plain small">{a.deliveries.map((x) => <li key={x.delivery.id}><StatusLabel d={x} /> {x.delivery.label}: {x.headline}</li>)}</ul>
-          <button className="btn subtle" onClick={() => setMsg('')} hidden>clear</button>
+
         </div>
       </div>
     </div>
@@ -469,6 +490,8 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
   const [result, setResult] = useState<{ results: { role: string; summary: string; outcome: string; key?: string; detail: string }[]; links: { from: string; to: string; outcome: string }[] } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  const [mapped, setMapped] = useState('');
+  useEffect(() => { setPreview(null); setResult(null); }, [a.campaignDigest, s.saved?.revision, proj, type]);
   const localProposal = useMemo(() => proposeIncident(c, a, plan, 'local-preview'), [c, a, plan]);
   const run = async <T,>(label: string, f: () => Promise<{ ok: true; data: T } | { ok: false; error: string; code: string }>, then: (d: T) => void) => {
     setBusy(label);
@@ -536,7 +559,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               {graph.delta.joined.map((j) => <div key={j.item.key}>+ {j.item.key} → {j.deliveryId} joins the analysis</div>)}
               {graph.delta.triage.map((t) => <div key={t.key}>? {t.key} {t.summary ?? ''}: linked but not mapped (triage)</div>)}
               {graph.delta.removed.map((r) => <div key={r.key}>− {r.key}: link removed; {r.deliveryId ?? 'unmapped'} needs reconciliation</div>)}
-              {graph.truncated && <div data-testid="graph-truncated">More linked work exists than one page returns, so no link was treated as removed in this run.</div>}
+              {graph.truncated && <div data-testid="graph-truncated">The graph response was partial. No link was treated as removed in this run.</div>}
             </div>
           )}
           <h3>Map a work item to a delivery</h3>
@@ -547,16 +570,18 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
             </select>
             <button
               className="btn"
-              disabled={!/^[A-Z][A-Z0-9_]+-\d+$/.test(mapKey)}
+              disabled={!!busy || !mapDel || !/^[A-Z][A-Z0-9_]+-\d+$/.test(mapKey)}
               data-testid="manual-link"
               onClick={async () => {
-                if (!local) await backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel });
+                setMapped('');
+                if (!local) await run('Save mapping', () => backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel }), () => setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`));
                 if (local) s.apply((x) => linkDelivery(x, mapDel, mapKey, 'manual'), `Manual link ${mapKey} → ${mapDel} (fallback, not Teamwork Graph)`);
               }}
             >
               {local ? 'Link manually (fallback)' : 'Save mapping'}
             </button>
           </div>
+          {mapped && <div className="banner ok small" role="status">{mapped}</div>}
           <p className="small muted">{local ? 'Manual links are labeled as manual. They are not Teamwork Graph results.' : 'A mapping takes effect when Teamwork Graph returns the work item as linked to the campaign.'}</p>
         </div>
         <div className="card">
@@ -594,7 +619,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                 <button className="btn" disabled={!!busy || !s.saved} onClick={async () => { if (await ensureSaved()) run('Server dry run', () => backend.call<{ proposal: ReturnType<typeof proposeIncident>; revision: number }>('previewIncident', { expectedRevision: s.saved!.revision, planOptions: opts }), setPreview); }}>Server dry run</button>
                 <button
                   className="btn primary"
-                  disabled={!!busy || !preview || !proj || !type}
+                  disabled={!!busy || !preview?.proposal.issues.length || !proj || !type || s.dirty || preview.revision !== s.saved?.revision || preview.proposal.incidentRevision !== localProposal.incidentRevision}
                   data-testid="commit-jira"
                   onClick={() => run('Create Jira work', () => backend.call<NonNullable<typeof result>>('commitIncident', { expectedRevision: preview!.revision, incidentRevision: preview!.proposal.incidentRevision, projectKey: proj, issueTypeId: type, planOptions: opts }), setResult)}
                 >
@@ -627,7 +652,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
 
 /* ------------------------------------------------------------------ Lineage */
 
-export function LineagePanel({ a }: { a: CampaignAnalysis }) {
+export function LineagePanel({ a, inspect }: { a: CampaignAnalysis; inspect: (id: string, frame: number) => void }) {
   const c = a.index.campaign;
   const children = new Map<string, string[]>();
   for (const m of c.manifests) for (const p of m.parents) children.set(p.artifactId, [...(children.get(p.artifactId) ?? []), m.artifactId]);
@@ -636,10 +661,11 @@ export function LineagePanel({ a }: { a: CampaignAnalysis }) {
   const Node = ({ id, depth }: { id: string; depth: number }) => {
     const d = byRender.get(id);
     return (
-      <li style={{ marginLeft: depth * 18 }}>
-        <span className="tc">{id}</span>{' '}
-        {d ? <><StatusLabel d={d} /> <span className="small">{d.delivery.label}: {d.headline}</span></> : <span className="small muted">intermediate render{depth === 0 ? ' (generation 1)' : ''}</span>}
-        {(children.get(id) ?? []).length > 0 && <ul className="plain">{children.get(id)!.map((k) => <Node key={k} id={k} depth={1} />)}</ul>}
+      <li className="branch">
+        {d ? <button className="lineage-item" onClick={() => inspect(d.delivery.id, d.affectedSpans[0]?.start ?? 0)}>
+          <span><b>{d.delivery.label}</b><small className="tc">{id} · generation {depth + 1}</small></span><StatusLabel d={d} /><ArrowRight />
+        </button> : <div className="lineage-item"><GitBranch /><b>{id}</b><small>Intermediate render · generation {depth + 1}</small></div>}
+        {depth < 64 && (children.get(id) ?? []).length > 0 && <ul className="plain">{[...new Set(children.get(id)!)].map(k => <Node key={k} id={k} depth={depth + 1} />)}</ul>}
       </li>
     );
   };
@@ -649,20 +675,20 @@ export function LineagePanel({ a }: { a: CampaignAnalysis }) {
       {roots.length === 0 && <div className="empty">No re-imported renders in this campaign. Load the Harbour Lights sample to see Generational Recall.</div>}
       {roots.length > 0 && (
         <>
-          <div className="banner hold" data-testid="generational-headline">
-            {gen.length ? `${new Set(gen.map((x) => x.d.delivery.id)).size} independently exported deliveries still contain the restricted frames through re-imported renders.` : 'No derived export carries restricted frames.'}
+          <div className={`banner ${gen.length ? 'hold' : 'info'}`} data-testid="generational-headline">
+            {gen.length ? `${new Set(gen.map((x) => x.d.delivery.id)).size} independently exported deliveries still contain the restricted frames through re-imported renders.` : 'No prohibited derived matches were found. Check unresolved media separately.'}
           </div>
           <div className="grid2">
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Export lineage (provenance manifests)</h3>
+              <h2>Export lineage</h2><p className="small muted">Select a delivery to inspect its frame path.</p>
               <ul className="plain">{roots.map((r) => <Node key={r.artifactId} id={r.artifactId} depth={0} />)}</ul>
             </div>
             <div className="card">
               <h3 style={{ marginTop: 0 }}>Frame paths across generations</h3>
-              <ul className="small" style={{ paddingLeft: 18 }}>
+              <ul className="plain small generation-paths">
                 {gen.map(({ d, f }) => (
                   <li key={f.id}>
-                    <strong>{d.delivery.label}</strong> output {f.outputSpans.map(inclusiveLabel).join(', ')} ← source {f.sourceFrames.map(inclusiveLabel).join(', ')}
+                    <button onClick={() => inspect(d.delivery.id, f.outputSpans[0]!.start)}><strong>{d.delivery.label}</strong> · output {f.outputSpans.map(inclusiveLabel).join(', ')} ← source {f.sourceFrames.map(inclusiveLabel).join(', ')} <ArrowRight /></button>
                     <div className="muted">{pathSummary(f.path)}</div>
                   </li>
                 ))}
@@ -681,21 +707,34 @@ export function LineagePanel({ a }: { a: CampaignAnalysis }) {
 }
 
 /* ------------------------------------------------------------------ Evidence */
-
 export function EvidencePanel({ s, a, plan, integrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; integrations: Record<string, Integration> }) {
   const [audit, setAudit] = useState<{ seq: number; at: string; actor: string; action: string; subject: string; hash: string }[] | null>(null);
   const c = s.working!;
-  const ev = useMemo(() => buildEvidence(c, a, plan, { generatedAt: new Date().toISOString(), integrations }), [c, a, plan, integrations]);
+  const [auditError, setAuditError] = useState('');
+  const ev = useMemo(() => buildEvidence(c, a, plan, { generatedAt: new Date().toISOString(), integrations, simulation: s.dirty, savedRevision: s.saved?.revision }), [c, a, plan, integrations, s.dirty, s.saved?.revision]);
   return (
     <div className="panel" data-testid="evidence-panel">
-      {!ev.json.complete && <div className="banner warn small"><strong>Incomplete report.</strong> {ev.json.incompleteBecause.join('; ')}</div>}
+      <div className="card report">
+        <div className="row"><h2 className="grow">Release evidence</h2><span className="small muted">{s.dirty ? 'Unsaved simulation' : 'Saved revision ' + s.saved?.revision} · {ev.json.generatedAt.slice(0, 16).replace('T', ' ')} UTC</span></div>
+        {!ev.json.complete && <details className="banner warn small"><summary>Incomplete report · {ev.json.incompleteBecause.length} open checks</summary>
+          <ul>{ev.json.incompleteBecause.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+        </details>}
+        {a.deliveries.map(d => <div className="report-row" key={d.delivery.id}>
+          <div><b>{d.delivery.label}</b><small className="tc">{d.editKey}</small></div>
+          <div><StatusLabel d={d} /><small>{d.headline}</small></div>
+          <div>{d.verification.label}<small>{d.delivery.render?.fileName ?? 'No attached file'}</small></div>
+          <div>{d.published ? 'Already published' : d.approvals.missing.length ? 'Approval needed' : d.approvals.valid.length ? 'Approved' : 'No approval required'}<small>{d.approvals.valid.map(x => x.reviewer.name).join(', ') || d.nextOwner?.name}</small></div>
+        </div>)}
+        <p className="small muted">{ev.json.disclaimer}</p>
+      </div>
       <div className="row">
         <button className="btn primary" onClick={() => download(`cutrecall-evidence-${c.id}.json`, JSON.stringify(ev.json, null, 2))} data-testid="download-evidence">Download evidence JSON</button>
         <button className="btn" onClick={() => download(`cutrecall-evidence-${c.id}.md`, ev.markdown, 'text/markdown')}>Download readable report</button>
-        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail'); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
+        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail'); setAuditError(r.ok ? '' : r.error); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
         <span className="small muted">Report digest <span className="tc">{ev.json.reportDigest.slice(0, 16)}</span></span>
       </div>
-      <pre className="small card" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto', marginTop: 8 }}>{ev.markdown}</pre>
+      <Err msg={auditError} />
+      <details className="report-source"><summary>View the Markdown report</summary><pre className="small card" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto', marginTop: 8 }}>{ev.markdown}</pre></details>
       {audit && (
         <table className="small">
           <thead><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th><th>Hash</th></tr></thead>

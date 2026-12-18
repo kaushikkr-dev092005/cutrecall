@@ -10,6 +10,8 @@ import { pathSummary } from './analysis.ts';
 export const ENGINE_VERSION = 'cutrecall-engine/0.1.0';
 
 export interface EvidenceExtras {
+  readonly simulation?: boolean;
+  readonly savedRevision?: number;
   readonly generatedAt: string;
   readonly jiraKeys?: Readonly<Record<string, string>>;
   readonly graph?: { readonly at: string; readonly query: string; readonly delta: GraphDelta; readonly source: string };
@@ -22,6 +24,8 @@ export interface EvidenceReport {
   readonly software: string;
   readonly generatedAt: string;
   readonly synthetic: boolean;
+  readonly simulation: boolean;
+  readonly savedRevision?: number;
   readonly complete: boolean;
   readonly incompleteBecause: readonly string[];
   readonly campaign: { readonly id: string; readonly label: string; readonly digest: string };
@@ -39,8 +43,8 @@ export interface EvidenceReport {
 export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan | undefined, x: EvidenceExtras): { json: EvidenceReport; markdown: string } {
   const incomplete: string[] = [];
   for (const d of a.deliveries) {
-    if (d.status === 'review-required') incomplete.push(`${d.delivery.id}: ${d.headline}`);
-    if (!d.verification.ok) incomplete.push(`${d.delivery.id}: ${d.verification.label}`);
+    if (d.status === 'hold' || d.status === 'takedown-required' || d.status === 'review-required' || d.status === 'awaiting-approval') incomplete.push(`${d.delivery.id}: ${d.headline}`);
+    if (!d.verification.ok && !d.published) incomplete.push(`${d.delivery.id}: ${d.verification.label}`);
   }
   for (const [k, v] of Object.entries(x.integrations ?? {})) if (v !== 'verified') incomplete.push(`integration ${k}: ${v}`);
   const deliveries = a.deliveries.map((d) => ({
@@ -49,6 +53,8 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
     timeline: d.editKey,
     timelineDigest: a.index.edit(d.editKey) ? a.index.digest(a.index.edit(d.editKey)!) : null,
     publishAt: d.delivery.publishAt,
+    published: d.published,
+    evaluatedAt: d.evaluatedAt,
     publishAtDisplay: describeInstant(parseInstant(d.delivery.publishAt), d.delivery.zone),
     region: d.delivery.region,
     outlet: d.delivery.outlet,
@@ -62,7 +68,7 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
     violations: d.violations.map((f) => ({ restriction: `${f.restrictionId} r${f.restrictionRevision}`, path: pathSummary(f.path), output: f.outputSpans, source: f.sourceFrames, certainty: f.certainty, policy: f.policy.reasons })),
     outsidePolicy: d.outsidePolicy.map((f) => ({ restriction: `${f.restrictionId} r${f.restrictionRevision}`, output: f.outputSpans, policy: f.policy.reasons })),
     reviews: d.reviews.map((r) => ({ code: r.issue.code, message: r.issue.message, output: r.span })),
-    render: { state: d.verification.state, label: d.verification.label, message: d.verification.message, evidence: d.verification.evidence, sha256: d.delivery.render?.artifactSha256 ?? null },
+    render: { framesCompared: d.verification.framesCompared ?? null, state: d.verification.state, label: d.verification.label, message: d.verification.message, evidence: d.verification.evidence, sha256: d.delivery.render?.artifactSha256 ?? null },
     approvals: { valid: d.approvals.valid.map((v) => ({ by: v.reviewer.name, scope: v.scope, at: v.at })), expired: d.approvals.expired.map((e) => ({ by: e.approval.reviewer.name, reasons: e.reasons })), missing: d.approvals.missing },
   }));
   const repair = plan && {
@@ -86,10 +92,12 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
     software: ENGINE_VERSION,
     generatedAt: x.generatedAt,
     synthetic: c.synthetic,
+    simulation: x.simulation ?? false,
+    ...(x.savedRevision !== undefined ? { savedRevision: x.savedRevision } : {}),
     complete: incomplete.length === 0,
     incompleteBecause: incomplete,
     campaign: { id: c.id, label: c.label, digest: a.campaignDigest },
-    restrictions: c.restrictions.map((r) => ({ id: r.id, revision: r.revision, source: assetKey(r.asset), frames: r.span, inclusive: inclusiveLabel(r.span), before: r.before ?? null, reason: r.reason, authority: r.authority, evidence: r.evidence ?? null, confirmedBy: r.confirmedBy ?? null })),
+    restrictions: c.restrictions.map((r) => ({ id: r.id, revision: r.revision, source: assetKey(r.asset), sourceSha256: a.index.assets.get(assetKey(r.asset))?.sha256 ?? null, frames: r.span, inclusive: inclusiveLabel(r.span), before: r.before ?? null, reason: r.reason, authority: r.authority, evidence: r.evidence ?? null, confirmedBy: r.confirmedBy ?? null })),
     deliveries,
     lineageIssues: a.lineageIssues,
     ...(repair ? { repair } : {}),
@@ -105,6 +113,9 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
 function toMarkdown(c: Campaign, r: EvidenceReport, a: CampaignAnalysis): string {
   const L: string[] = [];
   L.push(`# CutRecall release evidence: ${c.label}`);
+  if (c.asOf) L.push('', `> Publication clock simulation as of ${c.asOf}. Publication and removal are advisory only.`);
+  if (r.simulation) L.push('', '> **Unsaved simulation.** This report reflects proposed changes to the saved campaign.');
+  if (r.savedRevision !== undefined) L.push('', `Saved revision ${r.savedRevision}.`);
   if (!r.complete) L.push('', `> **INCOMPLETE.** ${r.incompleteBecause.join('; ')}`);
   if (c.synthetic) L.push('', '> Sample data. Media, people and policy are fictional.');
   L.push('', `Generated ${r.generatedAt} by ${r.software}. Campaign digest \`${r.campaign.digest.slice(0, 16)}\`. Report digest \`${r.reportDigest.slice(0, 16)}\`.`);
@@ -115,6 +126,9 @@ function toMarkdown(c: Campaign, r: EvidenceReport, a: CampaignAnalysis): string
     L.push(`| ${d.delivery.label} | ${d.editKey} | ${describeInstant(parseInstant(d.delivery.publishAt), d.delivery.zone).local} | ${d.label} | ${d.affectedSpans.map(inclusiveLabel).join(', ') || '—'} | ${d.verification.label} | ${d.approvals.valid.length ? 'current' : d.approvals.expired.length ? 'expired' : 'none'} |`);
   for (const d of a.deliveries) {
     L.push('', `### ${d.delivery.label}: ${d.label}`, '', d.headline);
+    for (const v of d.violations) L.push(`- Source frames ${v.sourceFrames.map(inclusiveLabel).join(', ')} → output ${v.outputSpans.map(inclusiveLabel).join(', ')} (${v.certainty}). ${pathSummary(v.path)}`);
+    if (d.delivery.render) L.push(`- Render SHA-256 \`${d.delivery.render.artifactSha256}\``);
+    if (d.delivery.jira) L.push(`- Jira ${d.delivery.jira.key}${d.delivery.jira.removed ? ' (link removed)' : ''}`);
     for (const x of d.reasons) L.push(`- ${x}`);
     L.push('', 'Checked:');
     for (const x of d.checked) L.push(`- ${x}`);

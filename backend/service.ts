@@ -7,6 +7,8 @@ import {
   analyzeCampaign,
   buildEvidence,
   chainEvent,
+  campaignDigest as digestCampaign,
+  digestOf,
   decideWrite,
   planRepairs,
   proposeIncident,
@@ -64,7 +66,11 @@ export async function loadCampaign(d: Deps, id: string): Promise<{ campaign: Cam
     const r = await d.kv.get<MediaReport>(`report:${sha}`);
     if (r) reports.push(r);
   }
-  return { campaign: { ...core, mediaReports: reports } as Campaign, revision: head.revision, digest: head.digest };
+  const campaign = { ...core, mediaReports: reports };
+  if (reports.length !== head.reports.length || digestCampaign(campaign) !== head.digest) {
+    throw new UserError('Saved project data is incomplete or inconsistent. Reload before making a release decision.');
+  }
+  return { campaign, revision: head.revision, digest: head.digest };
 }
 
 /**
@@ -75,16 +81,28 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
   const c = validateCampaign(input);
   const head = await d.kv.get<Head>(`campaign:${c.id}:head`);
   const current = head?.revision ?? 0;
-  if (expectedRevision !== null && expectedRevision !== current) throw new ConflictError(`Campaign changed: you edited revision ${expectedRevision}, current is ${current}. Reload to see the changes.`);
+  if ((expectedRevision ?? 0) !== current) throw new ConflictError(`Campaign changed: you edited revision ${expectedRevision}, current is ${current}. Reload to see the changes.`);
   const revision = current + 1;
   if (!(await d.kv.setIfAbsent(`campaign:${c.id}:r${revision}:lock`, { by: ctx.accountId, at: ctx.now() }))) throw new ConflictError('Another save committed this revision first. Reload and retry.');
-  const { mediaReports, ...core } = c;
-  for (const r of mediaReports) if (!(await d.kv.get(`report:${r.sha256}`))) await d.kv.set(`report:${r.sha256}`, r);
-  const text = JSON.stringify(core);
-  const chunks = Math.max(1, Math.ceil(text.length / MAX_CHUNK));
-  for (let i = 0; i < chunks; i++) await d.kv.set(`campaign:${c.id}:r${revision}:c${i}`, text.slice(i * MAX_CHUNK, (i + 1) * MAX_CHUNK));
-  const digest = analyzeCampaign(c).campaignDigest;
-  await d.kv.set(`campaign:${c.id}:head`, { revision, digest, chunks, reports: mediaReports.map((r) => r.sha256), savedAt: ctx.now(), savedBy: ctx.accountId } satisfies Head);
+  const digest = digestCampaign(c);
+  try {
+    const { mediaReports, ...core } = c;
+    for (const report of mediaReports) {
+      const key = `report:${report.sha256}`;
+      const existing = await d.kv.get<MediaReport>(key);
+      if (!existing) await d.kv.set(key, report);
+      else if (digestOf(existing) !== digestOf(report)) throw new UserError('A conflicting media report already exists for this file.');
+    }
+    const text = JSON.stringify(core);
+    const chunks = Math.max(1, Math.ceil(text.length / MAX_CHUNK));
+    for (let i = 0; i < chunks; i++) await d.kv.set(`campaign:${c.id}:r${revision}:c${i}`, text.slice(i * MAX_CHUNK, (i + 1) * MAX_CHUNK));
+    await d.kv.set(`campaign:${c.id}:head`, { revision, digest, chunks, reports: mediaReports.map(r => r.sha256), savedAt: ctx.now(), savedBy: ctx.accountId } satisfies Head);
+  } catch (error) {
+    // A failed chunk must not permanently block this revision. Keep the lock if the head write actually committed.
+    const published = await d.kv.get<Head>(`campaign:${c.id}:head`);
+    if ((published?.revision ?? 0) < revision) await d.kv.delete(`campaign:${c.id}:r${revision}:lock`);
+    throw error;
+  }
   await d.kv.set('campaign:current', c.id);
   await audit(d, ctx, c.id, action, `revision ${revision}`, head?.digest ?? '', digest);
   return { revision, digest };
@@ -115,13 +133,13 @@ export async function auditTrail(d: Deps, campaignId: string, limit = 200): Prom
 }
 
 /** Server-side dry run. Recomputes from the stored revision; never trusts a client-supplied analysis. */
-export async function previewIncident(d: Deps, ctx: Ctx, expectedRevision: number, opts: PlanOptions = {}): Promise<{ proposal: IncidentProposal; revision: number; plan: { cost: number; status: string; chosen: string[] } }> {
+export async function previewIncident(d: Deps, ctx: Ctx, expectedRevision: number, opts: PlanOptions = {}): Promise<{ proposal: IncidentProposal; campaignId: string; campaignDigest: string; revision: number; plan: { cost: number; status: string; chosen: string[] } }> {
   const s = await currentCampaign(d);
   if (!s) throw new UserError('No campaign saved yet. Load the sample or import timelines first.');
   if (s.revision !== expectedRevision) throw new ConflictError(`Campaign is now revision ${s.revision}; you are viewing ${expectedRevision}. Reload before creating work.`);
   const a = analyzeCampaign(s.campaign);
   const plan = planRepairs(s.campaign, opts, a);
-  return { proposal: proposeIncident(s.campaign, a, plan, ctx.installation), revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
+  return { proposal: proposeIncident(s.campaign, a, plan, ctx.installation), campaignId: s.campaign.id, campaignDigest: s.digest, revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
 }
 
 export interface CommitInput {
@@ -147,7 +165,7 @@ export interface CommitResult {
 export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts: { searchRetries?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<CommitResult> {
   if (!d.jira) throw new UserError('Jira is not connected in this environment.');
   const jira = d.jira;
-  const { proposal } = await previewIncident(d, ctx, input.expectedRevision, input.planOptions);
+  const { proposal, campaignId, campaignDigest } = await previewIncident(d, ctx, input.expectedRevision, input.planOptions);
   if (proposal.incidentRevision !== input.incidentRevision) throw new ConflictError('The proposed work changed since you reviewed it. Review the new dry run before confirming.');
   const projects = await jira.projects();
   const project = projects.find((p) => p.key === input.projectKey);
@@ -158,52 +176,59 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
   if (unsupported.length) throw new UserError(`Issue type ${type.name} requires fields CutRecall does not fill: ${unsupported.join(', ')}. Choose another type.`);
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const results: CommitResult['results'][number][] = [];
-  const keyByRole = new Map<string, string>();
+  const keyByIssue = new Map<string, string>();
   for (const issue of proposal.issues) {
     const ledgerKey = `ledger:${issue.idempotencyKey}`;
     const entry = await d.kv.get<LedgerEntry>(ledgerKey);
     if (entry?.state === 'created' && entry.remoteKey) {
       results.push({ role: issue.role, summary: issue.summary, outcome: 'skipped', key: entry.remoteKey, detail: 'already created; not written again' });
-      keyByRole.set(issue.subject, entry.remoteKey);
+      keyByIssue.set(issue.idempotencyKey, entry.remoteKey);
       continue;
     }
     const lock = await d.kv.setIfAbsent(`${ledgerKey}:lock`, { by: ctx.accountId, at: ctx.now(), correlationId: ctx.correlationId });
-    if (!lock && !entry) {
+    if (!lock) {
       results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: 'another commit is writing this item; refresh in a moment' });
       continue;
     }
-    let matches: string[] = [];
-    for (let i = 0; i <= (entry ? (opts.searchRetries ?? 3) : 0); i++) {
-      matches = await jira.searchToken(input.projectKey, issue.token);
-      if (matches.length || !entry) break;
-      await sleep(1000);
-    }
-    const decision = decideWrite(entry, matches);
-    if (decision.kind === 'manual') {
-      results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: `${decision.why}: ${decision.candidates.join(', ')}` });
-      continue;
-    }
-    if (decision.kind === 'adopt' || decision.kind === 'skip') {
-      await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'created', remoteKey: decision.remoteKey, at: ctx.now(), attempts: (entry?.attempts ?? 0) + 1 } satisfies LedgerEntry);
-      results.push({ role: issue.role, summary: issue.summary, outcome: decision.kind === 'adopt' ? 'adopted' : 'skipped', key: decision.remoteKey, detail: decision.why });
-      keyByRole.set(issue.subject, decision.remoteKey);
-      continue;
-    }
-    await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'pending', at: ctx.now(), attempts: (entry?.attempts ?? 0) + 1 } satisfies LedgerEntry);
-    const fields: Record<string, unknown> = {
-      project: { key: input.projectKey },
-      issuetype: { id: input.issueTypeId },
-      summary: issue.summary.slice(0, 250),
-      description: adf(issue.description),
-    };
-    if (type.fields.includes('labels')) fields['labels'] = ['cutrecall', issue.token];
-    const accountId = issue.assignee ? input.assignees?.[issue.assignee.name] ?? issue.assignee.accountId : undefined;
-    if (accountId && type.fields.includes('assignee')) fields['assignee'] = { accountId };
     try {
+      // Re-read after taking the lock. The preceding writer may have just finished.
+      const latest = await d.kv.get<LedgerEntry>(ledgerKey);
+      if (latest?.state === 'created' && latest.remoteKey) {
+        results.push({ role: issue.role, summary: issue.summary, outcome: 'skipped', key: latest.remoteKey, detail: 'already created; not written again' });
+        keyByIssue.set(issue.idempotencyKey, latest.remoteKey);
+        continue;
+      }
+      let matches: string[] = [];
+      for (let i = 0; i <= (latest ? (opts.searchRetries ?? 3) : 0); i++) {
+        matches = await jira.searchToken(input.projectKey, issue.token);
+        if (matches.length || !latest) break;
+        await sleep(1000);
+      }
+      const decision = decideWrite(latest, matches);
+      if (decision.kind === 'manual') {
+        results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: `${decision.why}: ${decision.candidates.join(', ')}` });
+        continue;
+      }
+      if (decision.kind === 'adopt' || decision.kind === 'skip') {
+        await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'created', remoteKey: decision.remoteKey, at: ctx.now(), attempts: (latest?.attempts ?? 0) + 1 } satisfies LedgerEntry);
+        results.push({ role: issue.role, summary: issue.summary, outcome: decision.kind === 'adopt' ? 'adopted' : 'skipped', key: decision.remoteKey, detail: decision.why });
+        keyByIssue.set(issue.idempotencyKey, decision.remoteKey);
+        continue;
+      }
+      await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'pending', at: ctx.now(), attempts: (latest?.attempts ?? 0) + 1 } satisfies LedgerEntry);
+      const fields: Record<string, unknown> = {
+        project: { key: input.projectKey },
+        issuetype: { id: input.issueTypeId },
+        summary: issue.summary.length <= 250 ? issue.summary : issue.summary.slice(0, 229) + '… [' + issue.token + ']',
+        description: adf(issue.description),
+      };
+      if (type.fields.includes('labels')) fields['labels'] = ['cutrecall', issue.token];
+      const accountId = issue.assignee ? input.assignees?.[issue.assignee.name] ?? issue.assignee.accountId : undefined;
+      if (accountId && type.fields.includes('assignee')) fields['assignee'] = { accountId };
       const created = await jira.create(fields);
       await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'created', remoteKey: created.key, at: ctx.now(), attempts: (entry?.attempts ?? 0) + 1 } satisfies LedgerEntry);
       results.push({ role: issue.role, summary: issue.summary, outcome: 'created', key: created.key, detail: accountId ? 'assigned' : issue.assignee ? `${issue.assignee.name} not mapped to a Jira account; left unassigned` : 'unassigned' });
-      keyByRole.set(issue.subject, created.key);
+      keyByIssue.set(issue.idempotencyKey, created.key);
     } catch (e) {
       // Leave the entry pending: the next attempt searches for the token before writing again.
       results.push({ role: issue.role, summary: issue.summary, outcome: 'failed', detail: (e as Error).message });
@@ -212,16 +237,20 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
     }
   }
   const links: CommitResult['links'][number][] = [];
-  const recall = keyByRole.get('incident');
+  const recall = keyByIssue.get(proposal.issues.find(i => i.role === 'recall')?.idempotencyKey ?? '');
   if (recall) {
     const types = await jira.linkTypes();
-    const rel = types.find((t) => /relates/i.test(t.name)) ?? types[0];
+    const rel = types.find((t) => /^relates( to)?$/i.test(t.name));
     for (const issue of proposal.issues) {
-      const from = keyByRole.get(issue.subject);
-      if (!from || !rel) continue;
+      const from = keyByIssue.get(issue.idempotencyKey);
+      if (!from) continue;
       const targets = issue.role === 'recall' ? issue.linkTo : [recall, ...issue.linkTo];
       for (const to of targets) {
         if (to === from) continue;
+        if (!rel) {
+          links.push({ from, to, outcome: 'failed', detail: 'No neutral Relates link type was available.' });
+          continue;
+        }
         const lk = `link:${from}:${to}`;
         if (await d.kv.get(lk)) continue;
         try {
@@ -234,12 +263,16 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
       }
     }
   }
-  const s = await currentCampaign(d);
-  if (s) {
-    await d.kv.set(`incident:${s.campaign.id}:${proposal.incidentRevision}`, { at: ctx.now(), results, links, projectKey: input.projectKey });
-    for (const r of results) if (r.key) await d.kv.set(`issue:${r.key}`, { campaignId: s.campaign.id, incidentRevision: proposal.incidentRevision, role: r.role, summary: r.summary });
-    await audit(d, ctx, s.campaign.id, 'jira.commit', `${results.filter((r) => r.outcome === 'created').length} created, ${results.filter((r) => r.outcome !== 'created').length} other`, s.digest, s.digest);
+  // A different user may have opened another campaign while Jira was processing the request.
+  await d.kv.set(`incident:${campaignId}:${proposal.incidentRevision}`, { at: ctx.now(), results, links, projectKey: input.projectKey });
+  for (const issue of proposal.issues) {
+    const remoteKey = keyByIssue.get(issue.idempotencyKey);
+    if (remoteKey) await d.kv.set(`issue:${remoteKey}`, {
+      campaignId, incidentRevision: proposal.incidentRevision, role: issue.role, summary: issue.summary,
+      ...((issue.role === 'review' || issue.role === 'export') ? { deliveryId: issue.subject.slice('delivery:'.length) } : {}),
+    });
   }
+  await audit(d, ctx, campaignId, 'jira.commit', `${results.filter((r) => r.outcome === 'created').length} created, ${results.filter((r) => r.outcome !== 'created').length} other`, campaignDigest, campaignDigest);
   return { results, links };
 }
 
@@ -274,10 +307,11 @@ export async function refreshGraph(d: Deps, ctx: Ctx, campaignIssueKey: string):
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
   const full = reconcileGraph(s.campaign, prev, res.items, mappings);
   // A truncated page cannot prove that a link was removed: report no removals and keep the old keys in the baseline.
-  const delta = res.truncated ? { ...full, removed: [] } : full;
-  const baseline = res.truncated ? [...new Set([...prev, ...res.items.map((i) => i.key)])] : res.items.map((i) => i.key);
+  const partial = !!res.truncated || res.errors.length > 0;
+  const delta = partial ? { ...full, removed: [] } : full;
+  const baseline = partial ? [...new Set([...prev, ...res.items.map((i) => i.key)])] : res.items.map((i) => i.key);
   await d.kv.set(`graph:${s.campaign.id}:${campaignIssueKey}:keys`, baseline);
-  const run: GraphRun = { at: ctx.now(), query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: campaignIssueKey, ari, accountId: ctx.accountId, returnedKeys: res.items.map((i) => i.key), delta, errors: res.errors, truncated: res.truncated, source: 'teamwork-graph' };
+  const run: GraphRun = { at: ctx.now(), query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: campaignIssueKey, ari, accountId: ctx.accountId, returnedKeys: res.items.map((i) => i.key), delta, errors: res.errors, truncated: partial, source: 'teamwork-graph' };
   await d.kv.set(`graphrun:${s.campaign.id}:latest`, run);
   return run;
 }
@@ -301,13 +335,13 @@ export async function evidence(d: Deps, ctx: Ctx, integrations: Record<string, '
 
 /** What the issue panel shows for one work item. */
 export async function issueContext(d: Deps, issueKey: string) {
-  const s = await currentCampaign(d);
+  const generated = await d.kv.get<{ campaignId: string; deliveryId?: string; role: string; summary: string }>(`issue:${issueKey}`);
+  const s = generated ? await loadCampaign(d, generated.campaignId) : await currentCampaign(d);
   if (!s) return { campaign: null };
   const a = analyzeCampaign(s.campaign);
-  const generated = await d.kv.get<{ campaignId: string; role: string; summary: string }>(`issue:${issueKey}`);
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
   const deliveryIds = new Set([...s.campaign.deliveries.filter((x) => x.jira?.key === issueKey).map((x) => x.id), ...mappings.filter((m) => m.issueKey === issueKey && m.deliveryId).map((m) => m.deliveryId!)]);
-  const rows = a.deliveries.filter((x) => deliveryIds.has(x.delivery.id) || !!generated);
+  const rows = a.deliveries.filter((x) => generated ? !generated.deliveryId || generated.deliveryId === x.delivery.id : deliveryIds.has(x.delivery.id));
   return {
     campaign: { id: s.campaign.id, label: s.campaign.label, revision: s.revision, synthetic: s.campaign.synthetic },
     generated,

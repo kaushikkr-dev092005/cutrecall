@@ -191,7 +191,7 @@ export function generateCandidates(c: Campaign, a: CampaignAnalysis, opts: PlanO
           kind: 'slip',
           category: 'edit',
           label: `Slip ${p.label} in ${e.label} by ${slip > 0 ? '+' : ''}${slip} frame${Math.abs(slip) === 1 ? '' : 's'}`,
-          description: `Move the source range of ${p.label} by ${slip} frames without changing its duration or position at output ${inclusiveLabel(p.parentSpan)}.`,
+          description: `Move the source range of ${p.label} by ${slip} frame${Math.abs(slip) === 1 ? '' : 's'} without changing its duration or position at output ${inclusiveLabel(p.parentSpan)}.`,
           covers,
           editCost: costs.slip,
           touches: [pid],
@@ -225,7 +225,7 @@ export function generateCandidates(c: Campaign, a: CampaignAnalysis, opts: PlanO
   }
   if ((opts.mode ?? 'preserve-launch') === 'allow-rescheduling') {
     for (const d of c.deliveries) {
-      if (locked.has(d.id) || !d.latestPublishAt) continue;
+      if (locked.has(d.id) || !d.latestPublishAt || a.deliveries.find(x => x.delivery.id === d.id)?.published) continue;
       const mine = reqs.filter((f) => f.deliveryId === d.id);
       if (!mine.length) continue;
       const lifts = mine.map((f) => c.restrictions.find((r) => r.id === f.restrictionId)!).map((r) => r.before);

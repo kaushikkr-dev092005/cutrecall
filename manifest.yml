@@ -1,5 +1,5 @@
 # CutRecall Forge manifest.
-# app.id is a placeholder until `forge register` is run by the app owner. Never commit a guessed ID.
+# Registered development app. Only register again for an independent copy.
 modules:
   jira:globalPage:
     - key: cutrecall-workbench

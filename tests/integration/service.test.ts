@@ -29,10 +29,35 @@ describe('storage and concurrency', () => {
     expect(s!.campaign.mediaReports.length).toBe(10);
   });
 
+  it('recovers after an interrupted chunk write without replacing the last complete revision', async () => {
+    const { deps, saved } = await setup();
+    const set = deps.kv.set.bind(deps.kv);
+    deps.kv.set = async (key, value) => {
+      if (key.endsWith(':r2:c0')) throw new Error('storage interruption');
+      await set(key, value);
+    };
+    await expect(svc.saveCampaign(deps, ctx(), sample(), 1, 'save')).rejects.toThrow(/interruption/);
+    expect((await svc.currentCampaign(deps))?.digest).toBe(saved.digest);
+    deps.kv.set = set;
+    expect((await svc.saveCampaign(deps, ctx(), sample(), 1, 'retry')).revision).toBe(2);
+  });
+
+  it('refuses to downgrade verification silently when a saved media report is missing', async () => {
+    const { deps } = await setup();
+    await deps.kv.delete('report:' + sample().mediaReports[0]!.sha256);
+    await expect(svc.currentCampaign(deps)).rejects.toThrow(/incomplete/);
+  });
+
   it('rejects a save based on an old revision', async () => {
     const { deps } = await setup();
     await svc.saveCampaign(deps, ctx(), sample(), 1, 'edit');
     await expect(svc.saveCampaign(deps, ctx(), sample(), 1, 'edit')).rejects.toThrow(/changed/);
+  });
+
+  it('does not let a new sample bypass an existing revision', async () => {
+    const { deps, saved } = await setup();
+    await expect(svc.saveCampaign(deps, ctx(), sample(), null, 'load sample')).rejects.toThrow(/changed/);
+    expect((await svc.currentCampaign(deps))?.digest).toBe(saved.digest);
   });
 
   it('rejects malformed campaigns at the trust boundary', async () => {
@@ -72,6 +97,39 @@ describe('Jira coordination contract (fake Jira)', () => {
     expect(second.results.every((r) => r.outcome === 'skipped')).toBe(true);
     expect(jira.issues.length).toBe(n);
     expect(jira.links.length).toBe(linksN);
+  });
+
+  it('links each export and review to the recall and keeps the panel on its delivery after switching campaigns', async () => {
+    const { deps, saved } = await setup();
+    const preview = await svc.previewIncident(deps, ctx(), saved.revision);
+    const created = await commit(deps, saved.revision);
+    expect(created.links).toHaveLength(created.results.length - 1);
+    expect(new Set(created.links.map(l => l.from)).size).toBe(created.links.length);
+    expect(preview.proposal.expectedWrites).toBe(created.results.length + created.links.length);
+    await svc.saveCampaign(deps, ctx(), { ...sample(), id: 'other' }, null, 'switch');
+    const work = created.results.find(r => r.role === 'export' && r.summary.includes('Sponsor bumper'))!;
+    const panel = await svc.issueContext(deps, work.key!);
+    expect(panel.campaign?.id).toBe('sample-livery-reveal');
+    expect(panel.deliveries?.map(d => d.id)).toEqual(['bumper']);
+  });
+
+  it('proposes no Jira work when all deliveries are clear', async () => {
+    const { deps, saved } = await setup(setRestrictionSpan(sample(), 'embargo-7', 0, 12));
+    const preview = await svc.previewIncident(deps, ctx(), saved.revision);
+    expect(preview.proposal.issues).toEqual([]);
+    expect(preview.proposal.expectedWrites).toBe(0);
+  });
+
+  it('releases the write lock after a token lookup fails', async () => {
+    const { deps, saved } = await setup();
+    const jira = deps.jira;
+    const search = jira.searchToken.bind(jira);
+    jira.searchToken = async () => { throw new Error('search unavailable'); };
+    const failed = await commit(deps, saved.revision);
+    expect(failed.results.every(r => r.outcome === 'failed')).toBe(true);
+    jira.searchToken = search;
+    const retry = await commit(deps, saved.revision);
+    expect(retry.results.every(r => r.outcome === 'created')).toBe(true);
   });
 
   it('a timeout after a successful create is reconciled by token search, not duplicated', async () => {

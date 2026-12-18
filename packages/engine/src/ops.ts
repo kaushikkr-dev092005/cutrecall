@@ -32,6 +32,16 @@ export function setPublishAt(c: Campaign, deliveryId: string, publishAt: string)
   return updateDelivery(c, deliveryId, (d) => ({ ...d, publishAt }));
 }
 
+/** Set or clear the as-of clock. Deliveries published at or before it are treated as live. */
+export function setAsOf(c: Campaign, asOf: string | null): Campaign {
+  if (asOf === null) {
+    const { asOf: _a, ...rest } = c;
+    return rest;
+  }
+  parseInstant(asOf);
+  return { ...c, asOf };
+}
+
 export function setRegionOutlet(c: Campaign, deliveryId: string, region: string, outlet: string): Campaign {
   return updateDelivery(c, deliveryId, (d) => ({ ...d, region, outlet }));
 }
@@ -86,7 +96,7 @@ export function approve(c: Campaign, deliveryId: string, reviewer: Person, scope
   if (expectedDigest && expectedDigest !== a.campaignDigest) throw new Error('Stale approval: the campaign changed after you opened it. Reload and review again.');
   const d = a.deliveries.find((x) => x.delivery.id === deliveryId);
   if (!d) throw new Error(`Unknown delivery ${deliveryId}`);
-  if (d.status === 'hold' || d.status === 'review-required') throw new Error(`Cannot approve: ${d.label} (${d.headline})`);
+  if (d.status === 'hold' || d.status === 'takedown-required' || d.status === 'review-required') throw new Error(`Cannot approve: ${d.label} (${d.headline})`);
   if (!d.verification.ok) throw new Error(`Cannot approve: ${d.verification.label}. ${d.verification.message}`);
   const ix = new CampaignIndex(c);
   const e = ix.edit(editKey(d.delivery.edit))!;

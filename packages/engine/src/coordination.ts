@@ -36,7 +36,7 @@ export const tokenOf = (key: string): string => `CR-${key.slice(0, 10)}`;
 
 /** Dry-run list of Jira work for an incident. No I/O. */
 export function proposeIncident(c: Campaign, a: CampaignAnalysis, plan: RepairPlan, installation: string): IncidentProposal {
-  const holds = a.deliveries.filter((d) => d.status === 'hold' || d.status === 'review-required');
+  const holds = a.deliveries.filter((d) => d.status === 'hold' || d.status === 'takedown-required' || d.status === 'review-required');
   const incidentRevision = sha256Text(JSON.stringify([a.campaignDigest, plan.solve.chosen])).slice(0, 16);
   const mk = (role: ProposedIssue['role'], subject: string, summary: string, description: string, assignee: Person | undefined, linkTo: string[]): ProposedIssue => {
     const key = idempotencyKey(installation, c.id, incidentRevision, role, subject);
@@ -44,6 +44,7 @@ export function proposeIncident(c: Campaign, a: CampaignAnalysis, plan: RepairPl
     return { idempotencyKey: key, token, role, subject, summary: `${summary} [${token}]`, description, ...(assignee ? { assignee } : {}), ...(role === 'recall' ? {} : { parentRole: 'recall' as const }), linkTo };
   };
   const issues: ProposedIssue[] = [];
+  if (!holds.length) return { incidentRevision, issues: [], ownershipGaps: [], expectedWrites: 0 };
   const lines = holds.map((d) => `- ${d.delivery.label}: ${d.label}. ${d.headline}. ${d.reasons[0] ?? ''}`);
   issues.push(mk('recall', 'incident', `CutRecall hold: ${holds.length} deliver${holds.length === 1 ? 'y' : 'ies'} in ${c.label}`, `Advisory hold computed by CutRecall. Nothing was published, deleted or taken down.\n\n${lines.join('\n')}\n\nCampaign digest ${a.campaignDigest.slice(0, 16)}.`, a.deliveries[0]?.delivery.owner, holds.map((d) => d.delivery.jira?.key).filter((k): k is string => !!k)));
   for (const x of plan.chosen) {
@@ -58,7 +59,7 @@ export function proposeIncident(c: Campaign, a: CampaignAnalysis, plan: RepairPl
     issues.push(mk('review', r, `Review replacement: ${d.delivery.label}`, `Approve the verified replacement for ${d.delivery.label}. Approval binds the exact timeline, render and schedule you review.`, d.delivery.owner, d.delivery.jira ? [d.delivery.jira.key] : []));
   }
   const ownershipGaps = issues.filter((i) => !i.assignee?.accountId).map((i) => `${i.summary}: ${i.assignee ? `${i.assignee.name} has no Jira account mapped` : 'no owner'}`);
-  return { incidentRevision, issues, ownershipGaps, expectedWrites: issues.length + issues.reduce((n, i) => n + i.linkTo.length, 0) };
+  return { incidentRevision, issues, ownershipGaps, expectedWrites: issues.length + issues.reduce((n, i) => n + i.linkTo.length + (i.parentRole ? 1 : 0), 0) };
 }
 
 export type LedgerState = 'pending' | 'created' | 'failed';
