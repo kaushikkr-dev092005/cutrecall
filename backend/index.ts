@@ -3,7 +3,7 @@ import Resolver from '@forge/resolver';
 import { forgeGraph, forgeJira, forgeKv } from './forge.ts';
 import * as svc from './service.ts';
 import * as rovo from './rovo.ts';
-import { ConflictError, UserError, type Ctx } from './ports.ts';
+import { ConflictError, GraphUnavailableError, UserError, type Ctx } from './ports.ts';
 
 const deps: svc.Deps = { kv: forgeKv, jira: forgeJira, graph: forgeGraph };
 
@@ -35,6 +35,7 @@ async function wrap<T>(f: () => Promise<T>): Promise<Out<T>> {
     if (e instanceof ConflictError) return { ok: false, error: err.message, code: 'conflict' };
     if (e instanceof UserError) return { ok: false, error: err.message, code: 'user' };
     if (err.status === 401 || err.status === 403) return { ok: false, error: err.message, code: 'permission' };
+    if (e instanceof GraphUnavailableError) return { ok: false, error: `${err.message}. Nothing was changed; the previous graph result still stands.`, code: 'unavailable' };
     console.error('cutrecall resolver error', err.message);
     return { ok: false, error: err.message, code: 'internal' };
   }

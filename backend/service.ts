@@ -256,6 +256,8 @@ export interface GraphRun {
   readonly returnedKeys: readonly string[];
   readonly delta: GraphDelta;
   readonly errors: readonly unknown[];
+  /** The graph had more results than one page; removals were not inferred from this run. */
+  readonly truncated: boolean;
   readonly source: 'teamwork-graph';
 }
 
@@ -270,9 +272,12 @@ export async function refreshGraph(d: Deps, ctx: Ctx, campaignIssueKey: string):
   const res = await d.graph.hierarchy(ari, ['LINKED', 'CHILD']);
   const prev = (await d.kv.get<string[]>(`graph:${s.campaign.id}:${campaignIssueKey}:keys`)) ?? [];
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
-  const delta = reconcileGraph(s.campaign, prev, res.items, mappings);
-  await d.kv.set(`graph:${s.campaign.id}:${campaignIssueKey}:keys`, res.items.map((i) => i.key));
-  const run: GraphRun = { at: ctx.now(), query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: campaignIssueKey, ari, accountId: ctx.accountId, returnedKeys: res.items.map((i) => i.key), delta, errors: res.errors, source: 'teamwork-graph' };
+  const full = reconcileGraph(s.campaign, prev, res.items, mappings);
+  // A truncated page cannot prove that a link was removed: report no removals and keep the old keys in the baseline.
+  const delta = res.truncated ? { ...full, removed: [] } : full;
+  const baseline = res.truncated ? [...new Set([...prev, ...res.items.map((i) => i.key)])] : res.items.map((i) => i.key);
+  await d.kv.set(`graph:${s.campaign.id}:${campaignIssueKey}:keys`, baseline);
+  const run: GraphRun = { at: ctx.now(), query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: campaignIssueKey, ari, accountId: ctx.accountId, returnedKeys: res.items.map((i) => i.key), delta, errors: res.errors, truncated: res.truncated, source: 'teamwork-graph' };
   await d.kv.set(`graphrun:${s.campaign.id}:latest`, run);
   return run;
 }

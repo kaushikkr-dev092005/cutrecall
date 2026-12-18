@@ -452,7 +452,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
 /* ------------------------------------------------------------------ Atlassian */
 
 interface CheckResult { at: string; checks: Record<string, { status: 'verified' | 'failed'; detail: string }> }
-interface GraphRun { at: string; query: string; ari: string; returnedKeys: string[]; delta: { joined: { item: { key: string }; deliveryId: string }[]; triage: { key: string; summary?: string }[]; removed: { key: string; deliveryId?: string }[] }; errors: unknown[] }
+interface GraphRun { at: string; query: string; ari: string; returnedKeys: string[]; delta: { joined: { item: { key: string }; deliveryId: string }[]; triage: { key: string; summary?: string }[]; removed: { key: string; deliveryId?: string }[] }; errors: unknown[]; truncated?: boolean }
 
 export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: (x: Record<string, Integration>) => void }) {
   const c = s.working!;
@@ -536,6 +536,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               {graph.delta.joined.map((j) => <div key={j.item.key}>+ {j.item.key} → {j.deliveryId} joins the analysis</div>)}
               {graph.delta.triage.map((t) => <div key={t.key}>? {t.key} {t.summary ?? ''}: linked but not mapped (triage)</div>)}
               {graph.delta.removed.map((r) => <div key={r.key}>− {r.key}: link removed; {r.deliveryId ?? 'unmapped'} needs reconciliation</div>)}
+              {graph.truncated && <div data-testid="graph-truncated">More linked work exists than one page returns, so no link was treated as removed in this run.</div>}
             </div>
           )}
           <h3>Map a work item to a delivery</h3>

@@ -1,4 +1,4 @@
-import type { Ctx, GraphPort, JiraPort, JiraProject, Kv } from '../../backend/ports.ts';
+import { GraphUnavailableError, type Ctx, type GraphPort, type JiraPort, type JiraProject, type Kv } from '../../backend/ports.ts';
 
 export class MemKv implements Kv {
   readonly map = new Map<string, unknown>();
@@ -77,11 +77,15 @@ export class FakeJira implements JiraPort {
 
 export class FakeGraph implements GraphPort {
   items: { ari: string; key: string; summary?: string }[] = [];
+  /** When set, the next hierarchy calls fail as an unavailable graph would. */
+  down: string | null = null;
+  truncated = false;
   async echo() {
     return { ok: true, raw: { data: { echo: 'cutrecall' } } };
   }
   async hierarchy() {
-    return { items: this.items, raw: {}, errors: [] };
+    if (this.down) throw new GraphUnavailableError(this.down, 503);
+    return { items: this.items, raw: {}, errors: [], truncated: this.truncated };
   }
 }
 

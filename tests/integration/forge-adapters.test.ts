@@ -111,11 +111,21 @@ describe('forgeGraph', () => {
     expect(calls[0]!.query).not.toMatch(/cypherQuery/);
   });
 
-  it('surfaces GraphQL errors and treats an empty result as empty, not as an error', async () => {
+  it('a GraphQL response without data is unavailable, never an empty result', async () => {
     responder = () => ({ status: 200, body: { data: null, errors: [{ message: 'User is not permitted to query this organization' }] } });
-    const out = await forgeGraph.hierarchy('ari:x', ['LINKED']);
-    expect(out.items).toEqual([]);
-    expect(out.errors).toHaveLength(1);
+    await expect(forgeGraph.hierarchy('ari:x', ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('not permitted') });
+  });
+
+  it('an HTTP failure is unavailable and keeps the status', async () => {
+    responder = () => ({ status: 503, body: { message: 'busy' } });
+    await expect(forgeGraph.hierarchy('ari:x', ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+  });
+
+  it('a real empty hierarchy is empty, and a further page is reported as truncated', async () => {
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [], pageInfo: { hasNextPage: false } } } } });
+    expect(await forgeGraph.hierarchy('ari:x', ['LINKED'])).toMatchObject({ items: [], truncated: false });
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'a', key: 'LIV-9' } }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } } } });
+    expect(await forgeGraph.hierarchy('ari:x', ['LINKED'])).toMatchObject({ items: [{ key: 'LIV-9' }], truncated: true });
   });
 
   it('echo succeeds only on the exact echoed string', async () => {

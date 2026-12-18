@@ -1,6 +1,6 @@
 # BUILD_STATUS
 
-Updated 2026-12-15 (IST). Keep this short: checkpoint, last passing commands, blockers, next step.
+Updated 2026-12-16 (IST). Keep this short: checkpoint, last passing commands, blockers, next step.
 
 ## Current checkpoint
 
@@ -17,12 +17,12 @@ Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing
 | `forge lint` / deploy / install | **Blocked: not logged in** |
 | Live Jira, Teamwork Graph and Rovo | **Unverified** |
 
-## Last passing commands (2026-12-15)
+## Last passing commands (2026-12-16)
 
 ```
 python kit/verify_kit.py --otio --media     # PASS, 960 decoded frames (FFmpeg on PATH)
 npm run check                               # 0 errors
-npm run test                                # 93 passed
+npm run test                                # 97 passed (68 engine, 29 integration)
 npm run verify:offline                      # 19 PASS, 0 FAIL
 npm run verify:media                        # 22 files, 4,454 frames PASS
 npm run build                               # backend bundle + Custom UI

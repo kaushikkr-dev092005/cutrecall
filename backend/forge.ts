@@ -1,7 +1,7 @@
 /** Forge implementations of the ports. All Jira and Teamwork Graph calls run as the current user. */
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import type { GraphPort, JiraPort, JiraProject, Kv } from './ports.ts';
+import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject, type Kv } from './ports.ts';
 
 export const forgeKv: Kv = {
   get: (k) => kvs.get(k),
@@ -102,13 +102,33 @@ export const forgeGraph: GraphPort = {
     return { ok: (raw as { data?: { echo?: string } })?.data?.echo === 'cutrecall', raw };
   },
   async hierarchy(ari, kinds) {
-    const res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id: ari, kinds }, 'cutrecall_relatedDeliveries');
-    const raw = (await res.json()) as { data?: { jiraWorkItemHierarchy?: { edges?: { node?: { __typename?: string; id?: string; key?: string; summary?: string; status?: { name?: string } } }[] } }; errors?: unknown[] };
-    const edges = raw.data?.jiraWorkItemHierarchy?.edges ?? [];
+    let res: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestTeamworkGraph']>>;
+    try {
+      res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id: ari, kinds }, 'cutrecall_relatedDeliveries');
+    } catch (e) {
+      throw new GraphUnavailableError(`Teamwork Graph did not answer: ${(e as Error).message}`);
+    }
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new GraphUnavailableError(`Teamwork Graph query failed with HTTP ${res.status}${res.status === 403 ? ' (permission denied)' : ''}: ${body.slice(0, 300)}`, res.status);
+    }
+    let raw: { data?: { jiraWorkItemHierarchy?: { edges?: { node?: { __typename?: string; id?: string; key?: string; summary?: string; status?: { name?: string } } }[]; pageInfo?: { hasNextPage?: boolean } } | null } | null; errors?: unknown[] };
+    try {
+      raw = (await res.json()) as typeof raw;
+    } catch (e) {
+      throw new GraphUnavailableError(`Teamwork Graph returned a response that is not JSON: ${(e as Error).message}`);
+    }
+    const errors = Array.isArray(raw?.errors) ? raw.errors : [];
+    const h = raw?.data?.jiraWorkItemHierarchy;
+    if (!h) {
+      const first = (errors[0] as { message?: string } | undefined)?.message;
+      throw new GraphUnavailableError(`Teamwork Graph returned no hierarchy${first ? `: ${first}` : ''}`);
+    }
+    const edges = h.edges ?? [];
     const items = edges
       .map((e) => e.node)
       .filter((n): n is NonNullable<typeof n> => !!n && n.__typename === 'JiraWorkItem' && !!n.key && !!n.id)
       .map((n) => ({ ari: n.id!, key: n.key!, ...(n.summary ? { summary: n.summary } : {}), ...(n.status?.name ? { status: n.status.name } : {}) }));
-    return { items, raw, errors: raw.errors ?? [] };
+    return { items, raw, errors, truncated: h.pageInfo?.hasNextPage === true };
   },
 };

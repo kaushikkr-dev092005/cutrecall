@@ -140,6 +140,36 @@ describe('Teamwork Graph reconciliation contract (fake graph)', () => {
     expect(run.delta.removed).toEqual([{ key: 'LIV-2', deliveryId: 'bumper' }]);
     expect(run.ari).toBe('ari:cloud:jira:cloud-1:issue/1001');
   });
+
+  it('a graph outage changes nothing: no removals and the baseline survives for the next run', async () => {
+    const { deps } = await setup();
+    const g = deps.graph as FakeGraph;
+    await svc.setMapping(deps, 'sample-livery-reveal', { issueKey: 'LIV-2', deliveryId: 'bumper', source: 'manual' });
+    g.items = [{ ari: 'ari:1', key: 'LIV-2' }];
+    await svc.refreshGraph(deps, ctx(), 'LIV-1');
+    g.down = 'Teamwork Graph query failed with HTTP 503';
+    await expect(svc.refreshGraph(deps, ctx(), 'LIV-1')).rejects.toMatchObject({ code: 'unavailable' });
+    g.down = null;
+    const run = await svc.refreshGraph(deps, ctx(), 'LIV-1');
+    expect(run.delta.removed).toEqual([]);
+    expect(run.returnedKeys).toEqual(['LIV-2']);
+  });
+
+  it('a truncated page never reports a removal, and a later full page still does', async () => {
+    const { deps } = await setup();
+    const g = deps.graph as FakeGraph;
+    await svc.setMapping(deps, 'sample-livery-reveal', { issueKey: 'LIV-2', deliveryId: 'bumper', source: 'manual' });
+    g.items = [{ ari: 'ari:1', key: 'LIV-2' }];
+    await svc.refreshGraph(deps, ctx(), 'LIV-1');
+    g.items = [{ ari: 'ari:3', key: 'LIV-3' }];
+    g.truncated = true;
+    let run = await svc.refreshGraph(deps, ctx(), 'LIV-1');
+    expect(run.truncated).toBe(true);
+    expect(run.delta.removed).toEqual([]);
+    g.truncated = false;
+    run = await svc.refreshGraph(deps, ctx(), 'LIV-1');
+    expect(run.delta.removed).toEqual([{ key: 'LIV-2', deliveryId: 'bumper' }]);
+  });
 });
 
 describe('Rovo actions answer from engine results', () => {

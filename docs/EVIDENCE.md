@@ -21,7 +21,7 @@ Every number here was produced by a command in this repository on the machine be
 |---|---|---|
 | Kit reference checker | `cd kit && python verify_kit.py --otio --media` | PASS: 7 timelines, 8 cases, 24 end boundaries, file hashes; OTIO reader passed; **960** decoded frame comparisons passed |
 | Type safety | `npm run check` | 0 errors (strict, `noUncheckedIndexedAccess`) |
-| Engine and integration tests | `npm run test` | **93 passed**, 0 failed (7 files), including 9 regression tests from the adversarial review and 9 Forge adapter contract tests |
+| Engine and integration tests | `npm run test` | **97 passed**, 0 failed (7 files), including 9 regression tests from the adversarial review, 11 Forge adapter contract tests and 2 graph-outage service tests |
 | Offline verification | `npm run verify:offline` | **19 PASS**, 0 FAIL: all 8 kit cases, both minimum edit costs (3 and 4, proven optimal), 24 boundaries, 7 Harbour Lights deliveries against pixel labels, 11 renders exact decoded match |
 | Media re-decode | `npm run verify:media` | **22 files PASS**, 4,454 decoded frames re-hashed equal to the bundled media reports |
 | Browser tests | `npm run test:e2e` | **7 passed** (6 desktop at 1440 px, 1 at 390 px), real Chromium, local preview |
@@ -120,6 +120,15 @@ An independent reviewer in a clean context tried to break the engine with scratc
 The reviewer also confirmed as correct: 3,000 random three-level campaigns against the oracle and `resolveFrame`; 100,000 random branch-and-bound instances against brute force with export and review weights; rate conversions (25 in 50, with ×2 warp); non-zero source origins; and DST handling in Europe/London, Australia/Sydney and Lord Howe.
 
 Open suspicions, not fixed: an audio restriction inside a nested edit placed on a video track is skipped (no sample uses audio restrictions); `pendingDeliveries` are not repointed by a repair preview (previews are never applied to the saved campaign); the OTIO meaning of `time_scalar = -1` is not precisely specified, so reverse handling should be confirmed against the adapters in use.
+
+### Graph outage (challenge: "make the graph temporarily unavailable")
+
+Found by code reading during the challenge pass and fixed. Before the fix, `forgeGraph.hierarchy` did not check the HTTP status, and it treated a GraphQL response with `data: null` as an empty result. A transient outage or a permission error therefore reported **every** previously linked delivery as a removed link, so the workbench marked them all for reconciliation. It also replaced the stored baseline with an empty list, so the next good run reported every link as newly joined. Links beyond the first page of 25 were reported as removed in the same way.
+
+Now:
+- An HTTP failure, a network error, a non-JSON body or a GraphQL response without a hierarchy raises `GraphUnavailableError`. The resolver returns `code: 'unavailable'` with "Nothing was changed". The stored baseline is untouched.
+- When `pageInfo.hasNextPage` is true, the run is marked `truncated`. No removals are inferred, and the baseline keeps the earlier keys. The UI says so.
+- Tests: three adapter tests in `tests/integration/forge-adapters.test.ts` and two service tests in `tests/integration/service.test.ts`. These use mocks and fakes, so the live error shapes are still unverified.
 
 ## Verified in Atlassian
 

@@ -37,8 +37,26 @@ export interface JiraPort {
 export interface GraphPort {
   /** Echo query proving the Teamwork Graph endpoint answers for this user. */
   echo(): Promise<{ ok: boolean; raw: unknown }>;
-  /** Curated jiraWorkItemHierarchy for one work item ARI. */
-  hierarchy(ari: string, kinds: readonly string[]): Promise<{ items: { ari: string; key: string; summary?: string; status?: string }[]; raw: unknown; errors: unknown[] }>;
+  /** Curated jiraWorkItemHierarchy for one work item ARI. Throws GraphUnavailableError when the graph gave no answer. */
+  hierarchy(ari: string, kinds: readonly string[]): Promise<GraphAnswer>;
+}
+
+export interface GraphAnswer {
+  readonly items: { ari: string; key: string; summary?: string; status?: string }[];
+  readonly raw: unknown;
+  readonly errors: unknown[];
+  /** More results exist beyond this page, so a key missing from `items` is not proof that its link was removed. */
+  readonly truncated: boolean;
+}
+
+/** The integration did not answer (HTTP failure, network error or a GraphQL response without data). */
+export class GraphUnavailableError extends Error {
+  readonly code = 'unavailable';
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    if (status !== undefined) this.status = status;
+  }
 }
 
 export interface Ctx {
