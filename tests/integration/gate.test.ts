@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as svc from '../../backend/service.ts';
-import { loadSample, verifyChain, type SampleBundle } from '../../packages/engine/src/index.ts';
+import { campaignDigest, loadSample, verifyChain, type SampleBundle } from '../../packages/engine/src/index.ts';
 import { FakeGraph, FakeJira, MemKv, ctx } from './fakes.ts';
 
 const bundle = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', '..', 'static', 'workbench', 'public', 'samples', 'racing.json'), 'utf8')) as SampleBundle;
@@ -38,6 +38,29 @@ describe('release gate (validator service)', () => {
   it('allows everything when no campaign is saved', async () => {
     const deps = { kv: new MemKv(), jira: new FakeJira(), graph: new FakeGraph() };
     expect((await svc.gateCheck(deps, ctx(), 'LIV-1')).allow).toBe(true);
+  });
+});
+
+describe('media report upgrade', () => {
+  it('a newer report for the same file (crop regions added) replaces the stored one, and reload round-trips', async () => {
+    const deps = { kv: new MemKv(), jira: new FakeJira(), graph: new FakeGraph() };
+    const c = loadSample(bundle).campaign;
+    // An older save, made before crop-region hashes existed.
+    const old = { ...c, mediaReports: c.mediaReports.map(({ regions: _r, regionDhash: _d, ...rest }) => rest) };
+    const first = await svc.saveCampaign(deps, ctx(), old, null, 'old build');
+    await svc.saveCampaign(deps, ctx(), c, first.revision, 'new build');
+    const loaded = (await svc.currentCampaign(deps))!;
+    expect(loaded.campaign.mediaReports.find((r) => r.fileName === 'cam07.mp4')!.regionDhash).toHaveLength(336);
+    expect(campaignDigest(loaded.campaign)).toBe(loaded.digest);
+  });
+
+  it('a report that changes the decoded frames of a stored file is refused and frees the revision', async () => {
+    const deps = { kv: new MemKv(), jira: new FakeJira(), graph: new FakeGraph() };
+    const c = loadSample(bundle).campaign;
+    const first = await svc.saveCampaign(deps, ctx(), c, null, 'load');
+    const tampered = { ...c, label: 'x', mediaReports: c.mediaReports.map((r, i) => (i === 0 ? { ...r, frameHashes: r.frameHashes.map((h, j) => (j === 0 ? '0'.repeat(16) : h)) } : r)) };
+    await expect(svc.saveCampaign(deps, ctx(), tampered, first.revision, 'bad')).rejects.toThrow(/conflicts with the stored one/);
+    await expect(svc.saveCampaign(deps, ctx(), { ...c, label: 'y' }, first.revision, 'retry')).resolves.toMatchObject({ revision: 2 });
   });
 });
 

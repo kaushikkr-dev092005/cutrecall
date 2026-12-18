@@ -7,6 +7,7 @@ import {
   analyzeCampaign,
   buildEvidence,
   chainEvent,
+  digestOf,
   decideWrite,
   planRepairs,
   proposeIncident,
@@ -86,7 +87,20 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
   const revision = current + 1;
   if (!(await d.kv.setIfAbsent(`campaign:${c.id}:r${revision}:lock`, { by: ctx.accountId, at: ctx.now() }))) throw new ConflictError('Another save committed this revision first. Reload and retry.');
   const { mediaReports, ...core } = c;
-  for (const r of mediaReports) if (!(await d.kv.get(`report:${r.sha256}`))) await d.kv.set(`report:${r.sha256}`, r);
+  for (const r of mediaReports) {
+    const key = `report:${r.sha256}`;
+    const existing = await d.kv.get<MediaReport>(key);
+    if (!existing) await d.kv.set(key, r);
+    else if (digestOf(existing) !== digestOf(r)) {
+      // Same file, newer report (for example with crop-region hashes added): replace it only when the
+      // decoded frames agree, so a report can gain detail but never change what the file contains.
+      if (digestOf(existing.frameHashes) !== digestOf(r.frameHashes) || existing.frames !== r.frames) {
+        await d.kv.delete(`campaign:${c.id}:r${revision}:lock`);
+        throw new UserError(`The media report for ${r.fileName} conflicts with the stored one for the same file (different decoded frames). Re-run the media helper on the original file.`);
+      }
+      await d.kv.set(key, r);
+    }
+  }
   const text = JSON.stringify(core);
   const chunks = Math.max(1, Math.ceil(text.length / MAX_CHUNK));
   for (let i = 0; i < chunks; i++) await d.kv.set(`campaign:${c.id}:r${revision}:c${i}`, text.slice(i * MAX_CHUNK, (i + 1) * MAX_CHUNK));
