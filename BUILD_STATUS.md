@@ -4,7 +4,7 @@ Updated 2026-12-16 (IST). Keep this short: checkpoint, last passing commands, bl
 
 ## Current checkpoint
 
-Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing has been deployed to Atlassian yet**, because the Forge CLI is not logged in on this machine.
+Phase 1 to 3 implemented locally. Phase 4 in progress. **Deployed to the development environment and installed on kaushiksworkspace-50acae93.atlassian.net (Jira)** on 2026-12-16, app ID 763e43cb-5801-41e1-8481-19b42c84bb46, Forge CLI 16.1.0 on Node 26. The live in-app checks have not been run yet.
 
 | Area | State |
 |---|---|
@@ -14,8 +14,8 @@ Phase 1 to 3 implemented locally. Phase 4 local readiness in progress. **Nothing
 | Generational Recall | Done, tested |
 | Forge backend (KVS storage, Jira writes with idempotency ledger, Teamwork Graph curated query, Rovo actions) | Done; contract-tested with fakes only |
 | Custom UI workbench and issue panel | Done; browser-tested in local preview |
-| `forge lint` / deploy / install | **Blocked: not logged in** |
-| Live Jira, Teamwork Graph and Rovo | **Unverified** |
+| `forge lint` / deploy / install | Done on development: lint "No issues found", deploy succeeded (version 2), `forge install list` shows Up-to-date |
+| Live Jira, Teamwork Graph and Rovo | **Unverified**: needs Platform check and the JUDGE walkthrough run in the browser |
 
 ## Last passing commands (2026-12-16)
 

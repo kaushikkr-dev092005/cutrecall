@@ -132,7 +132,16 @@ Now:
 
 ## Verified in Atlassian
 
-**Nothing yet.** The Forge CLI is installed but not logged in on this machine, so `forge lint`, deploy, install, the live Jira read, the Teamwork Graph query and the Rovo agent have not run.
+Run on 2026-12-16 from this machine (Forge CLI 16.1.0, Node 26.14.0, which the CLI warns is outside its supported 22/24 range):
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `forge lint` | No issues found |
+| Deploy | `forge deploy -e development --non-interactive` | Deployed, app version 2.0.0 |
+| Install | `forge install -e development --site kaushiksworkspace-50acae93.atlassian.net --product jira` | Install in Jira complete; scopes storage:app, read:jira-work, write:jira-work, read:jira-user, read:graph:issue:jira |
+| Install state | `forge install list` | development, Jira, version 2, Up-to-date |
+
+Not yet run on the site: Platform check (KVS, Jira `/myself`, Teamwork Graph echo), the Teamwork Graph link change, Jira work creation and the Rovo agent.
 
 ## Failed
 
