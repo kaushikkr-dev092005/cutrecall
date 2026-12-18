@@ -36,7 +36,7 @@ export interface AlignResult {
   readonly runs: readonly AlignedRun[];
   readonly skippedQueryFrames: number;
   readonly comparisons: number;
-  readonly thresholds: { readonly maxDistance: number; readonly minRun: number };
+  readonly thresholds: { readonly maxDistance: number; readonly minRun: number; readonly regionMaxDistance: number };
   readonly note: string;
 }
 
@@ -45,17 +45,26 @@ export interface AlignResult {
  * (forward), constant sum (reverse) or a constant query frame (freeze/hold), and merge consecutive
  * target frames into runs. Runs shorter than minRun are reported as weak.
  */
-export function alignSequences(query: readonly string[], target: readonly string[], o: { maxDistance?: number; minRun?: number } = {}): AlignResult {
+export function alignSequences(query: readonly (string | readonly string[])[], target: readonly string[], o: { maxDistance?: number; regionMaxDistance?: number; minRun?: number } = {}): AlignResult {
   const maxDistance = o.maxDistance ?? 8; // measured best on docs/measurements/fingerprint.json
+  // Crop-region hashes carry less picture, so they must match more closely (also measured there).
+  const regionMaxDistance = Math.min(maxDistance, o.regionMaxDistance ?? 5);
   const minRun = o.minRun ?? 3;
-  const usable = query.map((h, i) => [h, i] as const).filter(([h]) => informative(h));
+  // A query frame is its whole-frame hash, optionally followed by crop-region hashes; the closest one counts.
+  const usable = query
+    .map((h, i) => [(typeof h === 'string' ? [h] : h).map((x, k) => [x, k === 0 ? maxDistance : regionMaxDistance] as const).filter(([x]) => informative(x)), i] as const)
+    .filter(([hs]) => hs.length > 0);
   const matches: { t: number; q: number; d: number }[] = [];
   let comparisons = 0;
   target.forEach((th, t) => {
     if (!informative(th)) return;
-    for (const [qh, q] of usable) {
-      comparisons++;
-      const d = hamming(qh, th);
+    for (const [qhs, q] of usable) {
+      comparisons += qhs.length;
+      let d = Infinity;
+      for (const [qh, limit] of qhs) {
+        const x = hamming(qh, th);
+        if (x <= limit && x < d) d = x;
+      }
       if (d <= maxDistance) matches.push({ t, q, d });
     }
   });
@@ -106,7 +115,7 @@ export function alignSequences(query: readonly string[], target: readonly string
     runs: kept,
     skippedQueryFrames: query.length - usable.length,
     comparisons,
-    thresholds: { maxDistance, minRun },
+    thresholds: { maxDistance, minRun, regionMaxDistance },
     note: 'Perceptual matches need human review. A negative result does not prove absence; near-uniform frames are skipped.',
   };
 }

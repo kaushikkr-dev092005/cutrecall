@@ -185,6 +185,10 @@ export interface MediaReport {
   readonly frameHashes: readonly string[];
   /** Per-frame 64-bit difference hash of luma, 16 hex characters. */
   readonly dhash?: readonly string[];
+  /** Named sub-regions hashed for every frame, as fractions of width and height. Lets a cropped still (a 9:16 vertical cut, a 10% crop) match. */
+  readonly regions?: readonly { readonly name: string; readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
+  /** Per frame, one dHash per entry of `regions`, in the same order. */
+  readonly regionDhash?: readonly (readonly string[])[];
   /** Hash of a black frame of the same raster under the same decode contract, used for gaps. */
   readonly blankFrameHash?: string;
 }

@@ -1,8 +1,9 @@
 {
-  "date": "2026-12-15T11:46:08.143Z",
-  "query": "ferry_a frames 300-323 dhash",
+  "date": "2026-12-18T08:11:38.174Z",
+  "query": "ferry_a frames 300-323 dhash; modes: whole frame only, and whole frame plus 20 crop regions (centre 90%, centre 80%, centre square, seventeen 9:16 windows); region hashes must match within min(5, d)",
   "results": [
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "trailer, lossless original",
       "truthFrames": 24,
@@ -24,6 +25,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "trailer, lossy re-encode CRF 32",
       "truthFrames": 24,
@@ -45,6 +47,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "trailer, 10% crop and rescale",
       "truthFrames": 24,
@@ -55,6 +58,29 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
+      "maxDistance": 4,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
+      "maxDistance": 4,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "trailer, one frame inserted at 20",
       "truthFrames": 24,
@@ -86,6 +112,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "short, reversed",
       "truthFrames": 12,
@@ -107,6 +134,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "sponsor, freeze frame",
       "truthFrames": 24,
@@ -128,6 +156,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "control: regional (trims frames away)",
       "truthFrames": 0,
@@ -138,6 +167,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "control: documentary v2 (clean re-cut)",
       "truthFrames": 0,
@@ -148,6 +178,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "control: clean alternate take",
       "truthFrames": 0,
@@ -158,6 +189,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 4,
       "case": "control: black frames",
       "truthFrames": 0,
@@ -168,6 +200,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "trailer, lossless original",
       "truthFrames": 24,
@@ -189,6 +222,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "trailer, lossy re-encode CRF 32",
       "truthFrames": 24,
@@ -220,6 +254,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "trailer, 10% crop and rescale",
       "truthFrames": 24,
@@ -230,6 +265,29 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
+      "maxDistance": 8,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
+      "maxDistance": 8,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "trailer, one frame inserted at 20",
       "truthFrames": 24,
@@ -261,6 +319,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "short, reversed",
       "truthFrames": 12,
@@ -282,6 +341,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "sponsor, freeze frame",
       "truthFrames": 24,
@@ -303,6 +363,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "control: regional (trims frames away)",
       "truthFrames": 0,
@@ -313,6 +374,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "control: documentary v2 (clean re-cut)",
       "truthFrames": 0,
@@ -323,6 +385,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "control: clean alternate take",
       "truthFrames": 0,
@@ -333,6 +396,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 8,
       "case": "control: black frames",
       "truthFrames": 0,
@@ -343,6 +407,7 @@
       "runs": []
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "trailer, lossless original",
       "truthFrames": 24,
@@ -514,6 +579,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "trailer, lossy re-encode CRF 32",
       "truthFrames": 24,
@@ -595,6 +661,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "trailer, 10% crop and rescale",
       "truthFrames": 24,
@@ -646,6 +713,29 @@
       ]
     },
     {
+      "mode": "whole frame",
+      "maxDistance": 12,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
+      "maxDistance": 12,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": []
+    },
+    {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "trailer, one frame inserted at 20",
       "truthFrames": 24,
@@ -817,6 +907,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "short, reversed",
       "truthFrames": 12,
@@ -978,6 +1069,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "sponsor, freeze frame",
       "truthFrames": 24,
@@ -1039,6 +1131,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "control: regional (trims frames away)",
       "truthFrames": 0,
@@ -1150,6 +1243,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "control: documentary v2 (clean re-cut)",
       "truthFrames": 0,
@@ -1761,6 +1855,7 @@
       ]
     },
     {
+      "mode": "whole frame",
       "maxDistance": 12,
       "case": "control: clean alternate take",
       "truthFrames": 0,
@@ -1952,6 +2047,6234 @@
       ]
     },
     {
+      "mode": "whole frame",
+      "maxDistance": 12,
+      "case": "control: black frames",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": []
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, lossless original",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, lossy re-encode CRF 32",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": [
+        {
+          "target": {
+            "start": 14,
+            "end": 15
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, 10% crop and rescale",
+      "truthFrames": 24,
+      "foundFrames": 15,
+      "truePositives": 15,
+      "falsePositives": 0,
+      "falseNegatives": 9,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 14
+          },
+          "direction": "forward",
+          "frames": 6,
+          "meanDistance": 3.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 14,
+            "end": 16
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 15,
+            "end": 17
+          },
+          "direction": "reverse",
+          "frames": 2,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 17,
+            "end": 18
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 18,
+            "end": 20
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 22
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 23,
+            "end": 26
+          },
+          "direction": "hold",
+          "frames": 3,
+          "meanDistance": 4,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 24,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 8,
+          "meanDistance": 3.5,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 0.54,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": [
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 10,
+            "end": 11
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "trailer, one frame inserted at 20",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 20
+          },
+          "direction": "forward",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 33
+          },
+          "direction": "forward",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "short, reversed",
+      "truthFrames": 12,
+      "foundFrames": 12,
+      "truePositives": 12,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 20
+          },
+          "direction": "reverse",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 29,
+            "end": 30
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "sponsor, freeze frame",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 10,
+            "end": 34
+          },
+          "direction": "hold",
+          "frames": 24,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "control: regional (trims frames away)",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": []
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "control: documentary v2 (clean re-cut)",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 47,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 175,
+            "end": 176
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 332,
+            "end": 333
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 346,
+            "end": 347
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 348,
+            "end": 349
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 350,
+            "end": 351
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "control: clean alternate take",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 2,
+            "end": 3
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 22,
+            "end": 23
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 59,
+            "end": 60
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 86,
+            "end": 87
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 222,
+            "end": 223
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 408,
+            "end": 409
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 428,
+            "end": 429
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 430,
+            "end": 431
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 463,
+            "end": 464
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 469,
+            "end": 470
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 470,
+            "end": 471
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 473,
+            "end": 474
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 4,
+      "case": "control: black frames",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": []
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, lossless original",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 34,
+            "end": 35
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, lossy re-encode CRF 32",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 2,
+            "end": 3
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 6,
+            "end": 7
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 8,
+            "end": 18
+          },
+          "direction": "hold",
+          "frames": 10,
+          "meanDistance": 5.8,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 12,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 20,
+          "meanDistance": 6.35,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, 10% crop and rescale",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 17
+          },
+          "direction": "forward",
+          "frames": 9,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 15,
+            "end": 18
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 16,
+            "end": 19
+          },
+          "direction": "hold",
+          "frames": 3,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 17,
+            "end": 22
+          },
+          "direction": "forward",
+          "frames": 5,
+          "meanDistance": 4.4,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 20,
+            "end": 28
+          },
+          "direction": "hold",
+          "frames": 8,
+          "meanDistance": 4.38,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 23,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 9,
+          "meanDistance": 3.67,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 0.54,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 47,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 84,
+            "end": 85
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 88,
+            "end": 89
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 90,
+            "end": 91
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 103,
+            "end": 104
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 105,
+            "end": 106
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": [
+        {
+          "target": {
+            "start": 1,
+            "end": 2
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 10,
+            "end": 11
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 11,
+            "end": 12
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 16,
+            "end": 17
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 22
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 25,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 31,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 37,
+            "end": 38
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "trailer, one frame inserted at 20",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 20
+          },
+          "direction": "forward",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 33
+          },
+          "direction": "forward",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 35,
+            "end": 36
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "short, reversed",
+      "truthFrames": 12,
+      "foundFrames": 12,
+      "truePositives": 12,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 8,
+            "end": 20
+          },
+          "direction": "reverse",
+          "frames": 12,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 25,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 28,
+            "end": 29
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 29,
+            "end": 30
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 58,
+            "end": 59
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 74,
+            "end": 75
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 76,
+            "end": 77
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 82,
+            "end": 83
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "sponsor, freeze frame",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 10,
+            "end": 34
+          },
+          "direction": "hold",
+          "frames": 24,
+          "meanDistance": 0,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "control: regional (trims frames away)",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": []
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "control: documentary v2 (clean re-cut)",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 25,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 32,
+            "end": 33
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 33,
+            "end": 34
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 35,
+            "end": 36
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 39,
+            "end": 40
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 43,
+            "end": 44
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 47,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 54,
+            "end": 55
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 58,
+            "end": 59
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 60,
+            "end": 61
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 62,
+            "end": 63
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 66,
+            "end": 67
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 72,
+            "end": 73
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 74,
+            "end": 75
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 89,
+            "end": 90
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 97,
+            "end": 98
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 99,
+            "end": 100
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 106,
+            "end": 107
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 111,
+            "end": 112
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 113,
+            "end": 114
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 114,
+            "end": 115
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 118,
+            "end": 119
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 121,
+            "end": 122
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 125,
+            "end": 126
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 131,
+            "end": 132
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 138,
+            "end": 139
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 143,
+            "end": 144
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 158,
+            "end": 159
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 161,
+            "end": 162
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 165,
+            "end": 166
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 166,
+            "end": 167
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 168,
+            "end": 169
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 171,
+            "end": 172
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 174,
+            "end": 175
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 175,
+            "end": 176
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 196,
+            "end": 197
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 204,
+            "end": 205
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 213,
+            "end": 214
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 220,
+            "end": 221
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 222,
+            "end": 223
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 228,
+            "end": 229
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 236,
+            "end": 237
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 274,
+            "end": 275
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 275,
+            "end": 276
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 279,
+            "end": 280
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 282,
+            "end": 283
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 283,
+            "end": 284
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 318,
+            "end": 319
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 320,
+            "end": 321
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 327,
+            "end": 328
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 328,
+            "end": 329
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 330,
+            "end": 331
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 331,
+            "end": 332
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 332,
+            "end": 333
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 335,
+            "end": 336
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 337,
+            "end": 338
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 338,
+            "end": 339
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 339,
+            "end": 340
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 341,
+            "end": 342
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 342,
+            "end": 343
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 346,
+            "end": 347
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 347,
+            "end": 348
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 348,
+            "end": 349
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 349,
+            "end": 350
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 350,
+            "end": 351
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "control: clean alternate take",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 2,
+            "end": 3
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 4,
+            "end": 5
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 7,
+            "end": 8
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 8,
+            "end": 9
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 9,
+            "end": 10
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 13,
+            "end": 14
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 17,
+            "end": 18
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 22,
+            "end": 23
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 27,
+            "end": 28
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 28,
+            "end": 29
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 31,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 33,
+            "end": 34
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 55,
+            "end": 56
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 57,
+            "end": 58
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 59,
+            "end": 60
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 63,
+            "end": 64
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 68,
+            "end": 69
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 69,
+            "end": 70
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 71,
+            "end": 72
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 75,
+            "end": 76
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 79,
+            "end": 80
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 85,
+            "end": 86
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 86,
+            "end": 87
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 88,
+            "end": 89
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 93,
+            "end": 94
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 95,
+            "end": 96
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 97,
+            "end": 98
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 100,
+            "end": 101
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 102,
+            "end": 103
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 104,
+            "end": 105
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 108,
+            "end": 109
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 129,
+            "end": 130
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 139,
+            "end": 140
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 156,
+            "end": 157
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 170,
+            "end": 171
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 171,
+            "end": 172
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 198,
+            "end": 199
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 222,
+            "end": 223
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 223,
+            "end": 224
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 224,
+            "end": 225
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 228,
+            "end": 229
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 230,
+            "end": 231
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 234,
+            "end": 235
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 246,
+            "end": 247
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 250,
+            "end": 251
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 252,
+            "end": 253
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 254,
+            "end": 255
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 258,
+            "end": 259
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 259,
+            "end": 260
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 264,
+            "end": 265
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 266,
+            "end": 267
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 281,
+            "end": 282
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 289,
+            "end": 290
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 291,
+            "end": 292
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 298,
+            "end": 299
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 303,
+            "end": 304
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 305,
+            "end": 306
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 306,
+            "end": 307
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 310,
+            "end": 311
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 313,
+            "end": 314
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 317,
+            "end": 318
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 323,
+            "end": 324
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 330,
+            "end": 331
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 335,
+            "end": 336
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 350,
+            "end": 351
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 353,
+            "end": 354
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 357,
+            "end": 358
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 358,
+            "end": 359
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 360,
+            "end": 361
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 388,
+            "end": 389
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 391,
+            "end": 392
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 395,
+            "end": 396
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 406,
+            "end": 407
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 408,
+            "end": 409
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 410,
+            "end": 411
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 414,
+            "end": 415
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 415,
+            "end": 416
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 417,
+            "end": 418
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 419,
+            "end": 420
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 420,
+            "end": 421
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 423,
+            "end": 425
+          },
+          "direction": "reverse",
+          "frames": 2,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 426,
+            "end": 427
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 427,
+            "end": 428
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 428,
+            "end": 429
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 430,
+            "end": 431
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 435,
+            "end": 436
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 437,
+            "end": 438
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 438,
+            "end": 440
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 453,
+            "end": 454
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 454,
+            "end": 455
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 456,
+            "end": 457
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 458,
+            "end": 459
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 463,
+            "end": 464
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 467,
+            "end": 468
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 468,
+            "end": 469
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 469,
+            "end": 471
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 4.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 473,
+            "end": 474
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 474,
+            "end": 475
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 476,
+            "end": 477
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 477,
+            "end": 478
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 478,
+            "end": 479
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 479,
+            "end": 480
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 8,
+      "case": "control: black frames",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": []
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, lossless original",
+      "truthFrames": 24,
+      "foundFrames": 37,
+      "truePositives": 24,
+      "falsePositives": 13,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 0,
+            "end": 3
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 11.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 1,
+            "end": 4
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 11,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 2,
+            "end": 7
+          },
+          "direction": "hold",
+          "frames": 5,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 3,
+            "end": 32
+          },
+          "direction": "hold",
+          "frames": 29,
+          "meanDistance": 4.86,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 7,
+            "end": 34
+          },
+          "direction": "hold",
+          "frames": 27,
+          "meanDistance": 4.3,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 34,
+            "end": 35
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 36,
+            "end": 37
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 39,
+            "end": 42
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 42,
+            "end": 43
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 43,
+            "end": 44
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 45,
+            "end": 47
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 60,
+            "end": 61
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 62,
+            "end": 63
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 74,
+            "end": 75
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 76,
+            "end": 77
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 80,
+            "end": 81
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, lossy re-encode CRF 32",
+      "truthFrames": 24,
+      "foundFrames": 29,
+      "truePositives": 24,
+      "falsePositives": 5,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 0,
+            "end": 3
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 11,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 1,
+            "end": 4
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 11.67,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 7
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 6.38,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 33
+          },
+          "direction": "hold",
+          "frames": 12,
+          "meanDistance": 9.08,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 36,
+            "end": 37
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 93,
+            "end": 94
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, 10% crop and rescale",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 17
+          },
+          "direction": "forward",
+          "frames": 9,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 15,
+            "end": 18
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 16,
+            "end": 19
+          },
+          "direction": "hold",
+          "frames": 3,
+          "meanDistance": 4.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 17,
+            "end": 22
+          },
+          "direction": "forward",
+          "frames": 5,
+          "meanDistance": 4.4,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 20,
+            "end": 28
+          },
+          "direction": "hold",
+          "frames": 8,
+          "meanDistance": 4.38,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 23,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 9,
+          "meanDistance": 3.67,
+          "confidence": "aligned"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, 9:16 vertical crop (centre)",
+      "truthFrames": 24,
+      "foundFrames": 24,
+      "truePositives": 24,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 8,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 24,
+          "meanDistance": 0.54,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 47,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 84,
+            "end": 85
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 88,
+            "end": 89
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 90,
+            "end": 91
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 103,
+            "end": 104
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 105,
+            "end": 106
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, 9:16 vertical crop (off centre, 20%)",
+      "truthFrames": 24,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 24,
+      "runs": [
+        {
+          "target": {
+            "start": 1,
+            "end": 2
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 10,
+            "end": 11
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 11,
+            "end": 12
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 16,
+            "end": 17
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 22
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 25,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 31,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 37,
+            "end": 38
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "trailer, one frame inserted at 20",
+      "truthFrames": 24,
+      "foundFrames": 37,
+      "truePositives": 24,
+      "falsePositives": 13,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 0,
+            "end": 3
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 11.33,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 1,
+            "end": 4
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 11,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 2,
+            "end": 7
+          },
+          "direction": "hold",
+          "frames": 5,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 3,
+            "end": 20
+          },
+          "direction": "hold",
+          "frames": 17,
+          "meanDistance": 5.53,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 21,
+            "end": 35
+          },
+          "direction": "hold",
+          "frames": 14,
+          "meanDistance": 5.21,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 35,
+            "end": 36
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 37,
+            "end": 38
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 40,
+            "end": 43
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 43,
+            "end": 44
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 44,
+            "end": 45
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 46,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 61,
+            "end": 62
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 63,
+            "end": 64
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 75,
+            "end": 76
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 77,
+            "end": 78
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 81,
+            "end": 82
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "short, reversed",
+      "truthFrames": 12,
+      "foundFrames": 23,
+      "truePositives": 12,
+      "falsePositives": 11,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 0,
+            "end": 1
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 3,
+            "end": 4
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 6,
+            "end": 20
+          },
+          "direction": "hold",
+          "frames": 14,
+          "meanDistance": 5.21,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 25,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 27,
+            "end": 30
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 11.67,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 32,
+            "end": 33
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 34,
+            "end": 35
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 52,
+            "end": 53
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 54,
+            "end": 55
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 55,
+            "end": 56
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 58,
+            "end": 63
+          },
+          "direction": "hold",
+          "frames": 5,
+          "meanDistance": 11.4,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 61,
+            "end": 64
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 70,
+            "end": 72
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 74,
+            "end": 75
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 76,
+            "end": 77
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 82,
+            "end": 83
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 83,
+            "end": 84
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "sponsor, freeze frame",
+      "truthFrames": 24,
+      "foundFrames": 25,
+      "truePositives": 24,
+      "falsePositives": 1,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 10,
+            "end": 35
+          },
+          "direction": "hold",
+          "frames": 25,
+          "meanDistance": 7.2,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 36,
+            "end": 37
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 48,
+            "end": 49
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 54,
+            "end": 55
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "control: regional (trims frames away)",
+      "truthFrames": 0,
+      "foundFrames": 3,
+      "truePositives": 0,
+      "falsePositives": 3,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 0,
+            "end": 1
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 3,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 6,
+            "end": 7
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 7,
+            "end": 8
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 9,
+            "end": 11
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 24,
+            "end": 25
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 26,
+            "end": 27
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 38,
+            "end": 39
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 40,
+            "end": 41
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 44,
+            "end": 45
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "control: documentary v2 (clean re-cut)",
+      "truthFrames": 0,
+      "foundFrames": 12,
+      "truePositives": 0,
+      "falsePositives": 12,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 24,
+            "end": 26
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 8.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 27,
+            "end": 28
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 32,
+            "end": 33
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 33,
+            "end": 34
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 35,
+            "end": 36
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 39,
+            "end": 40
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 43,
+            "end": 44
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 45,
+            "end": 46
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 46,
+            "end": 47
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 47,
+            "end": 48
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 54,
+            "end": 55
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 58,
+            "end": 59
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 60,
+            "end": 61
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 62,
+            "end": 63
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 63,
+            "end": 64
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 66,
+            "end": 67
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 71,
+            "end": 72
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 72,
+            "end": 73
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 74,
+            "end": 75
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 89,
+            "end": 90
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 90,
+            "end": 91
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 92,
+            "end": 93
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 95,
+            "end": 96
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 96,
+            "end": 97
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 97,
+            "end": 98
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 98,
+            "end": 100
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 8.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 106,
+            "end": 107
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 110,
+            "end": 111
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 111,
+            "end": 112
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 113,
+            "end": 114
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 114,
+            "end": 115
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 118,
+            "end": 119
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 121,
+            "end": 122
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 125,
+            "end": 126
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 130,
+            "end": 131
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 131,
+            "end": 132
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 138,
+            "end": 139
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 143,
+            "end": 144
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 158,
+            "end": 159
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 161,
+            "end": 162
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 165,
+            "end": 166
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 166,
+            "end": 167
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 168,
+            "end": 169
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 171,
+            "end": 172
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 173,
+            "end": 176
+          },
+          "direction": "reverse",
+          "frames": 3,
+          "meanDistance": 11.67,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 178,
+            "end": 179
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 180,
+            "end": 181
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 196,
+            "end": 197
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 198,
+            "end": 199
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 200,
+            "end": 201
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 201,
+            "end": 202
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 204,
+            "end": 209
+          },
+          "direction": "hold",
+          "frames": 5,
+          "meanDistance": 11.4,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 207,
+            "end": 210
+          },
+          "direction": "forward",
+          "frames": 3,
+          "meanDistance": 12,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 213,
+            "end": 214
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 216,
+            "end": 218
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 220,
+            "end": 221
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 222,
+            "end": 223
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 228,
+            "end": 229
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 229,
+            "end": 231
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 230,
+            "end": 232
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 232,
+            "end": 234
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 235,
+            "end": 236
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 236,
+            "end": 237
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 239,
+            "end": 240
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 241,
+            "end": 242
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 242,
+            "end": 243
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 243,
+            "end": 244
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 244,
+            "end": 246
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 259,
+            "end": 260
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 262,
+            "end": 263
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 268,
+            "end": 270
+          },
+          "direction": "reverse",
+          "frames": 2,
+          "meanDistance": 11.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 272,
+            "end": 274
+          },
+          "direction": "reverse",
+          "frames": 2,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 273,
+            "end": 276
+          },
+          "direction": "hold",
+          "frames": 3,
+          "meanDistance": 11.67,
+          "confidence": "aligned"
+        },
+        {
+          "target": {
+            "start": 277,
+            "end": 278
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 279,
+            "end": 280
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 282,
+            "end": 283
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 283,
+            "end": 284
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 285,
+            "end": 286
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 288,
+            "end": 289
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 290,
+            "end": 291
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 302,
+            "end": 303
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 304,
+            "end": 305
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 308,
+            "end": 309
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 312,
+            "end": 314
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 315,
+            "end": 316
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 11,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 316,
+            "end": 317
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 317,
+            "end": 318
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 318,
+            "end": 320
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 8.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 320,
+            "end": 321
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 321,
+            "end": 322
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 323,
+            "end": 324
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 327,
+            "end": 328
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 328,
+            "end": 329
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 330,
+            "end": 331
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 331,
+            "end": 332
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 332,
+            "end": 333
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 334,
+            "end": 335
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 335,
+            "end": 336
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 337,
+            "end": 338
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 338,
+            "end": 339
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 339,
+            "end": 340
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 341,
+            "end": 342
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 342,
+            "end": 343
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 346,
+            "end": 347
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 347,
+            "end": 348
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 348,
+            "end": 349
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 349,
+            "end": 350
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 350,
+            "end": 351
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
+      "maxDistance": 12,
+      "case": "control: clean alternate take",
+      "truthFrames": 0,
+      "foundFrames": 0,
+      "truePositives": 0,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "runs": [
+        {
+          "target": {
+            "start": 2,
+            "end": 3
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 4,
+            "end": 5
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 5,
+            "end": 6
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 7,
+            "end": 8
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 8,
+            "end": 9
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 9,
+            "end": 10
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 13,
+            "end": 14
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 17,
+            "end": 18
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 22,
+            "end": 23
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 27,
+            "end": 28
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 28,
+            "end": 29
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 30,
+            "end": 31
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 31,
+            "end": 32
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 33,
+            "end": 34
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 50,
+            "end": 51
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 55,
+            "end": 56
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 57,
+            "end": 58
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 59,
+            "end": 60
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 63,
+            "end": 64
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 67,
+            "end": 68
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 68,
+            "end": 69
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 69,
+            "end": 70
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 71,
+            "end": 72
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 75,
+            "end": 76
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 79,
+            "end": 80
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 85,
+            "end": 86
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 86,
+            "end": 87
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 88,
+            "end": 89
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 93,
+            "end": 94
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 95,
+            "end": 96
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 97,
+            "end": 98
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 100,
+            "end": 101
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 102,
+            "end": 103
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 104,
+            "end": 105
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 108,
+            "end": 109
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 129,
+            "end": 130
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 139,
+            "end": 140
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 156,
+            "end": 157
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 170,
+            "end": 171
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 171,
+            "end": 172
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 188,
+            "end": 189
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 198,
+            "end": 199
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 222,
+            "end": 223
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 223,
+            "end": 224
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 224,
+            "end": 225
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 228,
+            "end": 229
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 230,
+            "end": 231
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 231,
+            "end": 232
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 234,
+            "end": 235
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 246,
+            "end": 247
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 250,
+            "end": 251
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 252,
+            "end": 253
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 254,
+            "end": 255
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 255,
+            "end": 256
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 258,
+            "end": 259
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 259,
+            "end": 260
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 263,
+            "end": 264
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 264,
+            "end": 265
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 266,
+            "end": 267
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 281,
+            "end": 282
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 282,
+            "end": 283
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 284,
+            "end": 285
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 287,
+            "end": 288
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 288,
+            "end": 289
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 289,
+            "end": 290
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 290,
+            "end": 292
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 8.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 298,
+            "end": 299
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 302,
+            "end": 303
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 303,
+            "end": 304
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 305,
+            "end": 306
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 306,
+            "end": 307
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 310,
+            "end": 311
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 313,
+            "end": 314
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 317,
+            "end": 318
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 322,
+            "end": 323
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 323,
+            "end": 324
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 330,
+            "end": 331
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 335,
+            "end": 336
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 350,
+            "end": 351
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 353,
+            "end": 354
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 357,
+            "end": 358
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 358,
+            "end": 359
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 360,
+            "end": 361
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 366,
+            "end": 367
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 369,
+            "end": 370
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 388,
+            "end": 389
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 391,
+            "end": 392
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 392,
+            "end": 393
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 12,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 395,
+            "end": 396
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 406,
+            "end": 407
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 408,
+            "end": 409
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 410,
+            "end": 411
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 414,
+            "end": 415
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 415,
+            "end": 416
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 417,
+            "end": 418
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 419,
+            "end": 420
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 420,
+            "end": 421
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 423,
+            "end": 425
+          },
+          "direction": "reverse",
+          "frames": 2,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 426,
+            "end": 427
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 427,
+            "end": 428
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 428,
+            "end": 429
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 430,
+            "end": 431
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 435,
+            "end": 436
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 437,
+            "end": 438
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 438,
+            "end": 440
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 453,
+            "end": 454
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 454,
+            "end": 455
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 456,
+            "end": 457
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 458,
+            "end": 459
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 463,
+            "end": 464
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 467,
+            "end": 468
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 468,
+            "end": 469
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 469,
+            "end": 471
+          },
+          "direction": "forward",
+          "frames": 2,
+          "meanDistance": 4.5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 473,
+            "end": 474
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 4,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 474,
+            "end": 475
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 476,
+            "end": 477
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 477,
+            "end": 478
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 478,
+            "end": 479
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        },
+        {
+          "target": {
+            "start": 479,
+            "end": 480
+          },
+          "direction": "forward",
+          "frames": 1,
+          "meanDistance": 5,
+          "confidence": "weak"
+        }
+      ]
+    },
+    {
+      "mode": "whole frame + crop regions",
       "maxDistance": 12,
       "case": "control: black frames",
       "truthFrames": 0,
