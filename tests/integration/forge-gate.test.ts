@@ -38,7 +38,7 @@ vi.mock('@forge/kvs', () => ({
 vi.mock('@forge/resolver', () => ({ default: class { define() {} getDefinitions() { return {}; } } }));
 
 const { forgeJira, adfText, _resetFieldCache } = await import('../../backend/forge.ts');
-const { releaseGateValidator } = await import('../../backend/index.ts');
+const { releaseGateValidator, rovoDraftRestriction } = await import('../../backend/index.ts');
 const svc = await import('../../backend/service.ts');
 const { forgeKv } = await import('../../backend/forge.ts');
 const { loadSample } = await import('../../packages/engine/src/index.ts');
@@ -98,6 +98,29 @@ describe('Release clearance adapter', () => {
     await expect(forgeJira.setReleaseClearance([{ issueId: '1', value: 'Hold' }])).rejects.toThrow(/forge install --upgrade/);
     responder = (c) => (c.path === '/rest/api/3/field' ? { status: 200, body: [{ id: 'cf', key: 'appid__dev__release-clearance' }] } : { status: 204, body: {} });
     await expect(forgeJira.setReleaseClearance([{ issueId: '1 OR 1', value: 'Hold' }])).rejects.toThrow(/Invalid work item id/);
+  });
+});
+
+describe('rovoDraftRestriction (Rovo action handler)', () => {
+  const ctx = { accountId: 'acc-1', cloudId: 'c', installation: 'i', now: () => '2026-12-18T10:00:00Z', correlationId: 'x' };
+
+  it('takes the user from the invocation context, reads the viewed work item and saves a draft only', async () => {
+    await svc.saveCampaign({ kv: forgeKv }, ctx, loadSample(bundle).campaign, null, 'load');
+    responder = (c) =>
+      c.path.startsWith('/rest/api/3/issue/KAN-4/comment')
+        ? { status: 200, body: { comments: [{ id: '9', created: 'x', author: { displayName: 'Legal' }, body: 'hold Cam 07 frames 240-252 until 6 pm IST' }] } }
+        : { status: 404, body: {} };
+    const out = (await rovoDraftRestriction({ issueKey: 'see the ticket', context: { cloudId: 'c', jira: { issueKey: 'KAN-4' } } }, { principal: { accountId: 'acc-9' } })) as { proposed?: { frames: string }; state?: string; error?: string };
+    expect(out.error).toBeUndefined();
+    expect(out.proposed!.frames).toBe('240–252');
+    expect(out.state).toBe('ready for the producer to confirm');
+    const drafts = await svc.listDrafts({ kv: forgeKv });
+    expect(drafts[0]!.createdBy).toBe('acc-9');
+    expect((await svc.currentCampaign({ kv: forgeKv }))!.campaign.restrictions[0]!.span).toEqual({ start: 240, end: 252 });
+  });
+
+  it('refuses without a signed-in user', async () => {
+    expect(await rovoDraftRestriction({ text: 'hold Cam 07' })).toEqual({ error: 'No signed-in user; drafts must be attributable.' });
   });
 });
 

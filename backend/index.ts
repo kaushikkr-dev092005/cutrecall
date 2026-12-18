@@ -92,6 +92,23 @@ resolver.define('saveCampaign', async ({ payload, context }) =>
   }),
 );
 
+resolver.define('draftFromMessage', async ({ payload, context }) =>
+  wrap(async () => {
+    const p = payload as { issueKey?: string; text?: string };
+    return svc.draftFromMessage(deps, ctxOf(context as ForgeContext), { ...(p.issueKey ? { issueKey: String(p.issueKey) } : {}), ...(p.text ? { text: String(p.text) } : {}), via: 'workbench' });
+  }),
+);
+
+resolver.define('listDrafts', async () => wrap(() => svc.listDrafts(deps)));
+
+resolver.define('setDraftState', async ({ payload, context }) =>
+  wrap(async () => {
+    const p = payload as { id?: string; state?: string };
+    if (p.state !== 'applied' && p.state !== 'dismissed') throw new UserError('state must be applied or dismissed');
+    return svc.setDraftState(deps, ctxOf(context as ForgeContext), String(p.id ?? ''), p.state);
+  }),
+);
+
 resolver.define('syncClearance', async ({ context }) => wrap(() => svc.syncClearance(deps, ctxOf(context as ForgeContext))));
 
 resolver.define('listProjects', async () => wrap(() => forgeJira.projects()));
@@ -156,6 +173,23 @@ async function withCampaign<T>(f: (c: NonNullable<Awaited<ReturnType<typeof svc.
 export const rovoTraceExposure = async (payload: { restrictionId?: string }) => withCampaign((s) => rovo.traceExposure(s.campaign, s.revision, payload?.restrictionId || undefined));
 export const rovoExplainDelivery = async (payload: { delivery?: string }) => withCampaign((s) => rovo.explainDelivery(s.campaign, s.revision, String(payload?.delivery ?? '')));
 export const rovoPreviewRepair = async (payload: { mode?: string }) => withCampaign((s) => rovo.previewRepair(s.campaign, s.revision, payload?.mode));
+/** Rovo action (CREATE): draft a restriction from a Jira comment or pasted text. Saves a draft only. */
+export const rovoDraftRestriction = async (payload: { issueKey?: string; text?: string; context?: { cloudId?: string; jira?: { issueKey?: string | number } } }, context?: { principal?: { accountId?: string }; accountId?: string }) => {
+  try {
+    // The user's accountId comes from the invocation context, never from LLM-supplied inputs.
+    const accountId = context?.principal?.accountId ?? context?.accountId;
+    if (!accountId) return { error: 'No signed-in user; drafts must be attributable.' };
+    const ctx: Ctx = { accountId, cloudId: payload?.context?.cloudId ?? '', installation: payload?.context?.cloudId ?? 'unknown', now: () => new Date().toISOString(), correlationId: Math.random().toString(36).slice(2, 12) };
+    const fromInput = typeof payload?.issueKey === 'string' && /^[A-Z][A-Z0-9_]+-\d+$/.test(payload.issueKey.trim().toUpperCase()) ? payload.issueKey : undefined;
+    const fromView = payload?.context?.jira?.issueKey !== undefined ? String(payload.context.jira.issueKey) : undefined;
+    const issueKey = fromInput ?? fromView;
+    const stored = await svc.draftFromMessage(deps, ctx, { ...(issueKey ? { issueKey } : {}), ...(payload?.text ? { text: payload.text } : {}), via: 'rovo' });
+    const s = await svc.currentCampaign(deps);
+    return s ? rovo.describeDraft(s.campaign, s.revision, stored) : { error: 'No campaign saved.' };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
 export const rovoListPendingEvidence = async (payload: { delivery?: string }) => withCampaign((s) => rovo.listPendingEvidence(s.campaign, s.revision, payload?.delivery || undefined));
 
 interface ValidatorArgs {

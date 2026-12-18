@@ -1,6 +1,7 @@
 /**
- * Read-only Rovo actions. They call the same engine as the UI on the stored campaign revision
- * and return facts with their provenance. They never write.
+ * Rovo actions. They call the same engine as the UI on the stored campaign revision and return facts
+ * with their provenance. The only write is a draft restriction, which changes nothing until the producer
+ * confirms it in CutRecall.
  */
 import { analyzeCampaign, planRepairs, inclusiveLabel, pathSummary, describeInstant, parseInstant, assetKey, type Campaign } from '../packages/engine/src/index.ts';
 
@@ -88,4 +89,28 @@ export function listPendingEvidence(c: Campaign, revision: number, q?: string) {
       ...(d.status === 'hold' ? [`${d.delivery.label}: hold at output ${d.affectedSpans.map(inclusiveLabel).join(', ')}; a repaired, verified export is required`] : []),
     ]);
   return { ...tag(c, revision), pending: items, lineageIssues: a.lineageIssues.map((i) => i.message), complete: items.length === 0 };
+}
+
+/** What the agent tells the user about a stored draft. */
+export function describeDraft(c: Campaign, revision: number, s: { draft: import('../packages/engine/src/index.ts').RestrictionDraft; createdAt: string }) {
+  const d = s.draft;
+  const zone = c.zone;
+  const when = (iso?: string) => (iso ? describeInstant(parseInstant(iso), zone).local : null);
+  return {
+    ...tag(c, revision),
+    draftId: d.id,
+    state: d.restriction ? 'ready for the producer to confirm' : 'needs answers before it can be confirmed',
+    readFrom: d.source.issueKey ? `${d.source.issueKey}${d.source.commentId ? ` comment ${d.source.commentId}` : ''}${d.source.author ? ` by ${d.source.author}` : ''}` : 'text supplied in the conversation',
+    instruction: d.source.text,
+    proposed: {
+      source: d.asset ? `${d.asset.label} (${d.asset.id}), matched "${d.asset.matched}"` : null,
+      frames: d.span ? inclusiveLabel(d.span) : null,
+      restrictedBefore: when(d.before),
+      restrictedFrom: when(d.notBefore),
+      revises: d.replaces ? `${d.replaces.id} r${d.replaces.revision}` : 'new restriction',
+    },
+    assumptions: d.assumptions,
+    questions: d.questions,
+    next: 'Open Apps ? CutRecall ? Jira & Teamwork Graph ? Embargo intake to review the change and confirm it. Nothing changes until the producer confirms and saves.',
+  };
 }

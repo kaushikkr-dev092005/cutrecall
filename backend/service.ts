@@ -16,7 +16,10 @@ import {
   releaseGate,
   clearanceByIssue,
   clearanceOf,
+  draftRestriction,
   type GateDecision,
+  type RestrictionDraft,
+  type DraftSource,
   type AuditEvent,
   type Campaign,
   type GraphDelta,
@@ -359,4 +362,60 @@ export async function syncClearance(d: Deps, ctx: Ctx): Promise<ClearanceSync> {
   const result: ClearanceSync = { at: ctx.now(), revision: s.revision, ...(fieldId ? { fieldId } : {}), updated: updates.map(({ key, value }) => ({ key, value })), skipped };
   await d.kv.set(`clearance:${s.campaign.id}:latest`, result);
   return result;
+}
+export interface StoredDraft {
+  readonly draft: RestrictionDraft;
+  readonly campaignId: string;
+  /** Saved revision the draft was read against. Confirming checks the restriction did not change since. */
+  readonly revision: number;
+  readonly createdAt: string;
+  readonly createdBy: string;
+  readonly via: 'rovo' | 'workbench';
+  readonly state: 'pending' | 'applied' | 'dismissed';
+}
+
+const MAX_DRAFTS = 20;
+
+/**
+ * Draft a restriction from an instruction: pasted text, or the newest comment on a work item that names
+ * a source in the campaign. Saves the draft for review; never changes the campaign.
+ */
+export async function draftFromMessage(d: Deps, ctx: Ctx, input: { issueKey?: string; text?: string; via: StoredDraft['via'] }): Promise<StoredDraft> {
+  const s = await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet. Open CutRecall and load or import a campaign first.');
+  const key = input.issueKey?.trim().toUpperCase();
+  if (key && !/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new UserError('Work item key must look like PROJ-123');
+  let source: DraftSource;
+  if (input.text?.trim()) source = { text: input.text.trim().slice(0, 2000), ...(key ? { issueKey: key } : {}) };
+  else if (key) {
+    if (!d.jira) throw new UserError('Jira is not connected in this environment.');
+    const comments = await d.jira.comments(key, 5);
+    if (!comments.length) throw new UserError(`${key} has no comments to read.`);
+    // Newest comment that names a source in this campaign; otherwise the newest comment.
+    const named = comments.find((c) => draftRestriction(s.campaign, { text: c.text }, { now: ctx.now() }).asset) ?? comments[0]!;
+    source = { text: named.text.slice(0, 2000), issueKey: key, commentId: named.id, author: named.author, created: named.created };
+  } else throw new UserError('Give the instruction text or a work item key to read it from.');
+  const draft = draftRestriction(s.campaign, source, { now: ctx.now() });
+  const stored: StoredDraft = { draft, campaignId: s.campaign.id, revision: s.revision, createdAt: ctx.now(), createdBy: ctx.accountId, via: input.via, state: 'pending' };
+  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
+  await d.kv.set(`drafts:${s.campaign.id}`, [stored, ...list.filter((x) => x.draft.id !== draft.id)].slice(0, MAX_DRAFTS));
+  await audit(d, ctx, s.campaign.id, 'intake.draft', `${draft.id} from ${source.issueKey ?? 'pasted text'}${draft.questions.length ? ` (${draft.questions.length} open questions)` : ''}`, s.digest, s.digest);
+  return stored;
+}
+
+export async function listDrafts(d: Deps): Promise<StoredDraft[]> {
+  const s = await currentCampaign(d);
+  return s ? ((await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? []) : [];
+}
+
+/** Record that the producer applied (and saved) or dismissed a draft. */
+export async function setDraftState(d: Deps, ctx: Ctx, id: string, state: 'applied' | 'dismissed'): Promise<StoredDraft[]> {
+  const s = await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet.');
+  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
+  if (!list.some((x) => x.draft.id === id)) throw new UserError(`Draft ${id} not found.`);
+  const next = list.map((x) => (x.draft.id === id ? { ...x, state } : x));
+  await d.kv.set(`drafts:${s.campaign.id}`, next);
+  await audit(d, ctx, s.campaign.id, `intake.${state}`, id, s.digest, s.digest);
+  return next;
 }
