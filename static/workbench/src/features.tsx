@@ -293,7 +293,7 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
         <details className="small" style={{ marginTop: 8 }}>
           <summary>Switch the gate on in Jira</summary>
           <ol>
-            <li>Open your space → Space settings → Workflows, and edit the workflow.</li>
+            <li>Open your space → Space settings → Workflows, and edit the workflow in the <strong>new workflow editor</strong>. The gate is a function validator, which Jira only lets you add there. Team-managed spaces always use it; in a company-managed project, switch to the new editor first.</li>
             <li>Select the transition into your published (or Done) status → Rules → Add rule → <em>Validate details</em> → <strong>CutRecall release gate</strong>. Save the workflow.</li>
             <li>Add the <strong>Release clearance</strong> field to the work type's fields so it shows on the work item and the board.</li>
             <li>Link each delivery's work item (Teamwork Graph or a mapping), then try moving a held one to Published.</li>
