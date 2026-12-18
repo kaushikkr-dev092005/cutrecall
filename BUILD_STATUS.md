@@ -36,7 +36,7 @@ npm run benchmark                           # docs/measurements/benchmark.json
 0. **Node version for the Forge CLI.** This machine has Node 26; @forge/cli 16.1.0 warns that it supports Node 22 or 24. Use Node 24 LTS for `forge` commands if anything misbehaves.
 1. **Forge login.** Run `npx forge login` (or set `FORGE_EMAIL` and `FORGE_API_TOKEN` from https://id.atlassian.com/manage-profile/security/api-tokens).
 2. **App registration.** Run `npx forge register` in the repo root. It replaces the placeholder `app.id` in manifest.yml. Commit that change.
-3. **A Jira Cloud test site** where you are an admin, with Rovo enabled for the Rovo agent. A free developer site from https://go.atlassian.com/cloud-dev works.
+3. **A Jira Cloud test site** (done: kaushiksworkspace-50acae93.atlassian.net, space "My Kanban Space") where you are an admin, with Rovo enabled for the Rovo agent. A free developer site from https://go.atlassian.com/cloud-dev works.
 4. **Sharing for judges.** After a production deploy, enable sharing in the developer console and generate the installation link. This needs your explicit approval because it changes distribution.
 
 ## Next executable step
@@ -47,7 +47,7 @@ npx forge register
 npm run build
 npx forge lint
 npx forge deploy -e development
-npx forge install -e development --site <your-site>.atlassian.net --product jira
+npx forge install -e development --site kaushiksworkspace-50acae93.atlassian.net --product jira
 ```
 
 Then: open Apps → CutRecall → Load sample launch, run **Jira & Teamwork Graph → Run live check**, and record the result in docs/EVIDENCE.md.
