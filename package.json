@@ -26,7 +26,8 @@
     "verify:kit": "cd kit && python verify_kit.py",
     "lint:forge": "forge lint",
     "validate:manifest": "node tools/validate-manifest.mjs",
-    "eval:fingerprint": "node tools/eval-fingerprint.mts"
+    "eval:fingerprint": "node tools/eval-fingerprint.mts",
+    "verify:otio-export": "node tools/export-samples-otio.mts && python tools/check_otio_export.py"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",

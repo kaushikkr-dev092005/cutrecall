@@ -22,3 +22,4 @@ export * from './margin.ts';
 export * from './gate.ts';
 export * from './intake.ts';
 export * from './still.ts';
+export * from './otio-export.ts';
