@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { correctedTimelines, downloadCorrected } from './features.tsx';
 import {
   addDelivery,
   alignSequences,
@@ -44,6 +45,25 @@ function Err({ msg }: { msg?: string }) {
 
 /* ------------------------------------------------------------------ Repair */
 
+/** Download the repaired cut of each changed delivery as OpenTimelineIO, ready to open in an editor. */
+export function CorrectedOtioButton({ plan }: { plan: RepairPlan }) {
+  const [msg, setMsg] = useState('');
+  const files = correctedTimelines(plan);
+  if (!files.length) return null;
+  return (
+    <span className="row" data-testid="export-otio">
+      <span className="small muted">Corrected timelines:</span>
+      {files.map((f) => (
+        <button key={f.editKey} className="btn subtle" data-testid={`export-otio-${f.deliveryIds[0]}`} title={`Repaired ${f.labels.join(', ')} as OpenTimelineIO`} onClick={() => {
+          const r = downloadCorrected(plan, f.editKey);
+          setMsg(`${r.fileName} downloaded${r.warnings.length ? `; check: ${r.warnings.join('; ')}` : ''}`);
+        }}>{f.labels.join(' + ')} (.otio)</button>
+      ))}
+      {msg && <span className="small muted" data-testid="export-otio-result">{msg}</span>}
+    </span>
+  );
+}
+
 export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }: { s: S; a: CampaignAnalysis; onPreview: (on: boolean) => void; previewOn: boolean; plan: RepairPlan; opts: PlanOptions; setOpts: (o: PlanOptions) => void }) {
   const c = s.working!;
   const costs = { ...c.costModel, ...opts.costs };
@@ -71,6 +91,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
         </div>
         <button className={`btn ${previewOn ? 'primary' : ''}`} onClick={() => onPreview(!previewOn)} disabled={!plan.after} data-testid="preview-toggle">{previewOn ? 'Hide preview' : 'Preview after repair'}</button>
         <button className="btn subtle" onClick={handoff} disabled={!plan.chosen.length}>Download editor handoff</button>
+        <CorrectedOtioButton plan={plan} />
       </div>
       {!holds.length && !plan.requirements.length ? (
         <div className="banner ok" style={{ marginTop: 8 }}>No prohibited occurrences under the current rules. Nothing to repair.</div>

@@ -111,6 +111,6 @@ export function describeDraft(c: Campaign, revision: number, s: { draft: import(
     },
     assumptions: d.assumptions,
     questions: d.questions,
-    next: 'Open Apps ? CutRecall ? Jira & Teamwork Graph ? Embargo intake to review the change and confirm it. Nothing changes until the producer confirms and saves.',
+    next: 'Open Apps → CutRecall → Release gate & intake → Embargo intake to review the change and confirm it. Nothing changes until the producer confirms and saves.',
   };
 }

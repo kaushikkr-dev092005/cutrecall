@@ -2,7 +2,7 @@ import { CampaignIndex, pictureDigest, type LineageIssue } from './graph.ts';
 import { traceEdit, reviewItems, resolveFrame, ExposureCache, worst, type PathStep } from './exposure.ts';
 import { assetKey, editKey, type Approval, type ApprovalScope, type Campaign, type Certainty, type Delivery, type Person, type Restriction } from './model.ts';
 import { policyApplies, type PolicyCheck } from './policy.ts';
-import { parseInstant } from './time.ts';
+import { describeInstant, parseInstant } from './time.ts';
 import { type Span, union, totalLength, inclusiveLabel, spanKey } from './interval.ts';
 import { verifyRender, type VerificationResult } from './verify.ts';
 import { digestOf } from './hash.ts';
@@ -256,7 +256,7 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
   let nextOwner: Person | undefined;
   if (exactViolations.length && published) {
     status = 'takedown-required';
-    headline = `Live since ${d.publishAt}: ${affectedFrames} restricted frame${affectedFrames === 1 ? '' : 's'} at output ${affectedSpans.map(inclusiveLabel).join(', ')}`;
+    headline = `Live since ${describeInstant(parseInstant(d.publishAt), d.zone).local}: ${affectedFrames} restricted frame${affectedFrames === 1 ? '' : 's'} at output ${affectedSpans.map(inclusiveLabel).join(', ')}`;
     for (const f of exactViolations) {
       const r = ix.campaign.restrictions.find((x) => x.id === f.restrictionId)!;
       reasons.push(

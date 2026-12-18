@@ -20,7 +20,7 @@ describe('already-published recall (as-of clock)', () => {
     const launch = analyzeCampaign(c).deliveries.find((d) => d.delivery.id === 'launch')!;
     expect(launch.published).toBe(true);
     expect(launch.affectedSpans).toEqual([{ start: 204, end: 216 }]);
-    expect(launch.headline).toMatch(/^Live since/);
+    expect(launch.headline).toBe('Live since 2026-12-20 17:30 +05:30: 12 restricted frames at output 204–215');
     expect(launch.nextAction).toMatch(/Take down or replace/);
   });
 

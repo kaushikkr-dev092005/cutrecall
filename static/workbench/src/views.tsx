@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import {
   describeInstant,
   inclusiveLabel,
@@ -15,7 +15,7 @@ import {
 import { assetSprite, renderSprite, type Sprite } from './state.ts';
 
 export const tone = (s: StatusCode): 'hold' | 'review' | 'ok' | 'wait' =>
-  s === 'hold' ? 'hold' : s === 'review-required' ? 'review' : s === 'replacement-awaiting-verification' || s === 'awaiting-approval' ? 'wait' : 'ok';
+  s === 'hold' || s === 'takedown-required' ? 'hold' : s === 'review-required' ? 'review' : s === 'replacement-awaiting-verification' || s === 'awaiting-approval' ? 'wait' : 'ok';
 const ICON = { hold: '■', review: '?', ok: '✓', wait: '…' } as const;
 
 export function StatusLabel({ d }: { d: DeliveryAnalysis }) {
@@ -33,7 +33,7 @@ export function when(iso: string, zone: string) {
   return { local: d.local.slice(11), date: d.local.slice(0, 10), utc: d.utc.slice(11, 16) + ' UTC' };
 }
 
-export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
+export function DecisionBoard({ a, selected, onSelect, preview, extra }: { a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean; extra?: (d: DeliveryAnalysis) => ReactNode }) {
   const rows = [...a.deliveries].sort((x, y) => parseInstant(x.delivery.publishAt) - parseInstant(y.delivery.publishAt));
   const ship = rows.filter((d) => tone(d.status) === 'ok').length;
   return (
@@ -43,6 +43,8 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
         {preview && <span className="badge preview">Repair preview · not applied</span>}
         <span className="muted" data-testid="ship-count">
           {ship} of {rows.length} ready under checked rules · {a.counts.hold} hold · {a.counts['review-required']} review · {a.counts['replacement-awaiting-verification'] + a.counts['awaiting-approval']} waiting on evidence
+          {a.counts['takedown-required'] ? ` · ${a.counts['takedown-required']} live, takedown required` : ''}
+          {a.counts.published ? ` · ${a.counts.published} published` : ''}
         </span>
       </div>
       <div className="board" role="list">
@@ -56,6 +58,7 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
               </div>
               <StatusLabel d={d} />
               <span className="small">{d.headline}</span>
+              {extra?.(d)}
               <span className="small muted">
                 {d.editKey} · {d.delivery.outlet} · {d.delivery.region}
                 {d.nextOwner ? ` · next: ${d.nextOwner.name}` : ''}
