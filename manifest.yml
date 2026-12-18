@@ -91,9 +91,27 @@ modules:
           type: string
           required: false
           description: Optional delivery ID to filter.
+  jira:workflowValidator:
+    - key: cutrecall-release-gate
+      name: CutRecall release gate
+      description: Refuses the transition while a CutRecall delivery linked to the work item is on Hold, needs a takedown or review, has a stale or missing export, or awaits approval. The message names the exact frames and the lift time.
+      function: releaseGate
+      projectTypes:
+        - company-managed
+        - team-managed
+  jira:customField:
+    - key: release-clearance
+      name: Release clearance
+      description: CutRecall release status of the deliveries linked to this work item. Written by CutRecall from the saved campaign; read-only.
+      type: string
+      readOnly: true
+      searchSuggestions:
+        expression: "['Clear', 'Published', 'Hold', 'Takedown required', 'Review required', 'Stale export', 'Awaiting render', 'Awaiting approval']"
   function:
     - key: resolver
       handler: index.resolver
+    - key: releaseGate
+      handler: index.releaseGateValidator
     - key: rovoTraceExposure
       handler: index.rovoTraceExposure
     - key: rovoExplainDelivery
@@ -112,6 +130,7 @@ permissions:
     - write:jira-work
     - read:jira-user
     - read:graph:issue:jira
+    - write:app-data:jira
 app:
   id: ari:cloud:ecosystem::app/763e43cb-5801-41e1-8481-19b42c84bb46
   runtime:

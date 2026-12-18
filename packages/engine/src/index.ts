@@ -19,3 +19,4 @@ export * from './evidence.ts';
 export * from './timecode.ts';
 export * from './fingerprint.ts';
 export * from './margin.ts';
+export * from './gate.ts';

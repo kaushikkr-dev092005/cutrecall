@@ -86,6 +86,67 @@ export const forgeJira: JiraPort = {
   async assignable(projectKey, query) {
     return json(await api.asUser().requestJira(route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${query}&maxResults=10`), 'Find assignable users');
   },
+  async comments(key, max) {
+    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new Error('Invalid work item key');
+    const n = Math.max(1, Math.min(20, Math.floor(max)));
+    const j = await json<{ comments?: { id: string; created: string; author?: { displayName?: string }; body?: unknown }[] }>(
+      await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=${n}`),
+      `Read comments on ${key}`,
+    );
+    return (j.comments ?? []).map((c) => ({ id: c.id, created: c.created, author: c.author?.displayName ?? 'unknown', text: adfText(c.body) }));
+  },
+  async setReleaseClearance(updates) {
+    const fieldId = await clearanceFieldId();
+    const byValue = new Map<string, number[]>();
+    for (const u of updates) {
+      if (!/^\d+$/.test(u.issueId)) throw new Error(`Invalid work item id ${u.issueId}`);
+      byValue.set(u.value, [...(byValue.get(u.value) ?? []), Number(u.issueId)]);
+    }
+    if (!byValue.size) return { fieldId };
+    const res = await api.asApp().requestJira(route`/rest/api/3/app/field/value?generateChangelog=false`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updates: [...byValue].map(([value, issueIds]) => ({ customField: fieldId, issueIds, value })) }),
+    });
+    if (!res.ok) {
+      const err = new Error(`Update Release clearance failed with HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
+      (err as Error & { status?: number }).status = res.status;
+      throw err;
+    }
+    return { fieldId };
+  },
+};
+
+/** Plain text of an Atlassian Document Format body (or a plain string). */
+export function adfText(body: unknown): string {
+  if (typeof body === 'string') return body;
+  const out: string[] = [];
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const node = n as { type?: string; text?: string; content?: unknown[]; attrs?: { text?: string } };
+    if (node.type === 'text' && typeof node.text === 'string') out.push(node.text);
+    else if (node.type === 'hardBreak') out.push('\n');
+    else if ((node.type === 'mention' || node.type === 'emoji') && node.attrs?.text) out.push(node.attrs.text);
+    for (const c of node.content ?? []) walk(c);
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'listItem') out.push('\n');
+  };
+  walk(body);
+  return out.join('').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+let cachedClearanceField: string | null = null;
+/** The site-specific ID of this app's "Release clearance" field (module key release-clearance). */
+async function clearanceFieldId(): Promise<string> {
+  if (cachedClearanceField) return cachedClearanceField;
+  const fields = await json<{ id: string; key?: string; name?: string; schema?: { custom?: string } }[]>(await api.asApp().requestJira(route`/rest/api/3/field`), 'List fields');
+  const f = fields.find((x) => /[/:]release-clearance$/.test(x.schema?.custom ?? '') || (x.key ?? '').endsWith('__release-clearance'));
+  if (!f) throw new Error('The Release clearance field is not on this site yet. Run forge install --upgrade, then retry.');
+  cachedClearanceField = f.id;
+  return f.id;
+}
+
+export const _resetFieldCache = () => {
+  cachedClearanceField = null;
 };
 
 const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $kinds: [JiraWorkItemHierarchyKind!]) {

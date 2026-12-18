@@ -13,6 +13,10 @@ import {
   reconcileGraph,
   inclusiveLabel,
   pathSummary,
+  releaseGate,
+  clearanceByIssue,
+  clearanceOf,
+  type GateDecision,
   type AuditEvent,
   type Campaign,
   type GraphDelta,
@@ -311,6 +315,48 @@ export async function issueContext(d: Deps, issueKey: string) {
   return {
     campaign: { id: s.campaign.id, label: s.campaign.label, revision: s.revision, synthetic: s.campaign.synthetic },
     generated,
-    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
+    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, clearance: clearanceOf(x), headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
   };
+}
+
+/**
+ * Release Gate check for one work item, run by the Jira workflow validator. Unlinked work items pass.
+ * A refusal is written to the audit trail so the record shows who tried to publish what.
+ */
+export async function gateCheck(d: Deps, ctx: Ctx, issueKey: string): Promise<GateDecision & { campaignId?: string; revision?: number }> {
+  const s = await currentCampaign(d);
+  if (!s) return { allow: true, message: 'No CutRecall campaign is saved on this site.', lines: [], checkedAt: ctx.now() };
+  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
+  const g = releaseGate(s.campaign, issueKey, { now: ctx.now(), mappings });
+  if (!g.allow) await audit(d, ctx, s.campaign.id, 'gate.refused', `${issueKey}: ${g.lines.filter((l) => l.blocks).map((l) => `${l.deliveryId} ${l.clearance}`).join(', ')}`, s.digest, s.digest);
+  return { ...g, campaignId: s.campaign.id, revision: s.revision };
+}
+
+export interface ClearanceSync {
+  readonly at: string;
+  readonly revision: number;
+  readonly fieldId?: string;
+  readonly updated: readonly { readonly key: string; readonly value: string }[];
+  readonly skipped: readonly { readonly key: string; readonly why: string }[];
+}
+
+/** Write the "Release clearance" field on every work item linked to a delivery, from the saved revision. */
+export async function syncClearance(d: Deps, ctx: Ctx): Promise<ClearanceSync> {
+  if (!d.jira) throw new UserError('Jira is not connected in this environment.');
+  const s = await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet.');
+  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
+  const values = clearanceByIssue(s.campaign, analyzeCampaign(s.campaign), mappings);
+  const updates: { issueId: string; value: string; key: string }[] = [];
+  const skipped: { key: string; why: string }[] = [];
+  for (const [key, value] of values) {
+    const ref = await d.jira.issue(key);
+    if (ref) updates.push({ issueId: ref.id, value, key });
+    else skipped.push({ key, why: 'not visible to you' });
+  }
+  let fieldId: string | undefined;
+  if (updates.length) fieldId = (await d.jira.setReleaseClearance(updates.map(({ issueId, value }) => ({ issueId, value })))).fieldId;
+  const result: ClearanceSync = { at: ctx.now(), revision: s.revision, ...(fieldId ? { fieldId } : {}), updated: updates.map(({ key, value }) => ({ key, value })), skipped };
+  await d.kv.set(`clearance:${s.campaign.id}:latest`, result);
+  return result;
 }

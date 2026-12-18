@@ -79,9 +79,20 @@ resolver.define('getState', async () =>
 resolver.define('saveCampaign', async ({ payload, context }) =>
   wrap(async () => {
     const p = payload as { campaign: unknown; expectedRevision: number | null; action?: string };
-    return svc.saveCampaign(deps, ctxOf(context as ForgeContext), p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80));
+    const ctx = ctxOf(context as ForgeContext);
+    const saved = await svc.saveCampaign(deps, ctx, p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80));
+    // Keep the Release clearance field in step with the saved revision. Best effort: the save already committed.
+    let clearance: svc.ClearanceSync | { error: string };
+    try {
+      clearance = await svc.syncClearance(deps, ctx);
+    } catch (e) {
+      clearance = { error: (e as Error).message };
+    }
+    return { ...saved, clearance };
   }),
 );
+
+resolver.define('syncClearance', async ({ context }) => wrap(() => svc.syncClearance(deps, ctxOf(context as ForgeContext))));
 
 resolver.define('listProjects', async () => wrap(() => forgeJira.projects()));
 
@@ -146,3 +157,32 @@ export const rovoTraceExposure = async (payload: { restrictionId?: string }) => 
 export const rovoExplainDelivery = async (payload: { delivery?: string }) => withCampaign((s) => rovo.explainDelivery(s.campaign, s.revision, String(payload?.delivery ?? '')));
 export const rovoPreviewRepair = async (payload: { mode?: string }) => withCampaign((s) => rovo.previewRepair(s.campaign, s.revision, payload?.mode));
 export const rovoListPendingEvidence = async (payload: { delivery?: string }) => withCampaign((s) => rovo.listPendingEvidence(s.campaign, s.revision, payload?.delivery || undefined));
+
+interface ValidatorArgs {
+  issue?: { id?: string; key?: string };
+  user?: { accountId?: string };
+  context?: { cloudId?: string };
+}
+
+/**
+ * jira:workflowValidator. Refuses the transition while a linked delivery is on Hold, needs a takedown
+ * or review, has a stale or missing export, or awaits approval. Fails closed if the check cannot run.
+ */
+export const releaseGateValidator = async (args: ValidatorArgs) => {
+  const key = args?.issue?.key;
+  if (!key) return { result: true };
+  const ctx: Ctx = {
+    accountId: args.user?.accountId ?? 'unknown',
+    cloudId: args.context?.cloudId ?? '',
+    installation: args.context?.cloudId ?? 'unknown',
+    now: () => new Date().toISOString(),
+    correlationId: Math.random().toString(36).slice(2, 12),
+  };
+  try {
+    const g = await svc.gateCheck(deps, ctx, key);
+    return g.allow ? { result: true } : { result: false, errorMessage: g.message };
+  } catch (e) {
+    console.error('cutrecall release gate error', (e as Error).message);
+    return { result: false, errorMessage: `CutRecall could not check ${key} (${(e as Error).message}). The transition stays blocked until the check succeeds. Retry in a moment.` };
+  }
+};
