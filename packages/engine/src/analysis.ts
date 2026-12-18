@@ -2,25 +2,30 @@ import { CampaignIndex, pictureDigest, type LineageIssue } from './graph.ts';
 import { traceEdit, reviewItems, resolveFrame, ExposureCache, worst, type PathStep } from './exposure.ts';
 import { assetKey, editKey, type Approval, type ApprovalScope, type Campaign, type Certainty, type Delivery, type Person, type Restriction } from './model.ts';
 import { policyApplies, type PolicyCheck } from './policy.ts';
+import { parseInstant } from './time.ts';
 import { type Span, union, totalLength, inclusiveLabel, spanKey } from './interval.ts';
 import { verifyRender, type VerificationResult } from './verify.ts';
 import { digestOf } from './hash.ts';
 
 export type StatusCode =
   | 'hold'
+  | 'takedown-required'
   | 'review-required'
   | 'replacement-awaiting-verification'
   | 'awaiting-approval'
   | 'no-matching-restriction'
-  | 'ready-under-checked-rules';
+  | 'ready-under-checked-rules'
+  | 'published';
 
 export const STATUS_LABEL: Record<StatusCode, string> = {
   hold: 'Hold',
+  'takedown-required': 'Published: takedown required',
   'review-required': 'Review required',
   'replacement-awaiting-verification': 'Replacement awaiting verification',
   'awaiting-approval': 'Awaiting approval',
   'no-matching-restriction': 'No matching restriction',
   'ready-under-checked-rules': 'Ready under checked rules',
+  published: 'Published',
 };
 
 export interface Finding {
@@ -72,6 +77,10 @@ export interface DeliveryAnalysis {
   readonly findingsDigest: string;
   readonly nextOwner?: Person;
   readonly nextAction: string;
+  /** True when the as-of clock is at or after the publish time: the file is already public. */
+  readonly published: boolean;
+  /** The instant restrictions were evaluated at: the publish time, or the as-of time for published deliveries. */
+  readonly evaluatedAt: string;
 }
 
 export interface CampaignAnalysis {
@@ -86,6 +95,16 @@ export interface CampaignAnalysis {
 export interface AnalyzeOptions {
   readonly cache?: ExposureCache;
   readonly requiredApprovals?: readonly ApprovalScope[];
+  /** As-of clock (ISO instant with offset). Overrides campaign.asOf. Absent means planning mode: nothing is published yet. */
+  readonly asOf?: string;
+}
+
+/** The as-of instant in force for an analysis, if any. */
+export const asOfOf = (c: Campaign, opts: AnalyzeOptions = {}): string | undefined => opts.asOf ?? c.asOf;
+
+/** A delivery is published once the as-of clock reaches its publish time. */
+export function isPublished(d: Delivery, asOf: string | undefined): boolean {
+  return asOf !== undefined && parseInstant(d.publishAt) <= parseInstant(asOf);
 }
 
 /**
@@ -172,6 +191,10 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
   const edit = ix.edit(k);
   const checked: string[] = [];
   const reasons: string[] = [];
+  const asOf = asOfOf(ix.campaign, opts);
+  const published = isPublished(d, asOf);
+  // A published file stays public, so restrictions are evaluated now (the as-of instant), not at release.
+  const evaluatedAt = published ? asOf! : d.publishAt;
   if (!edit) {
     const verification = verifyRender(ix, d);
     return {
@@ -191,9 +214,13 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
       approvals: { required: [], valid: [], expired: [], missing: [] },
       findingsDigest: '',
       nextAction: 'Import the timeline for this delivery',
+      published,
+      evaluatedAt,
     };
   }
-  const findings = deliveryFindings(ix, d, opts);
+  const findings = deliveryFindings(ix, d, opts, published ? asOf : undefined);
+  // For a published file, also note whether it went out while a restriction applied.
+  const atRelease = published ? deliveryFindings(ix, d, opts).filter((f) => f.policy.applies && f.certainty === 'exact') : [];
   const violations = findings.filter((f) => f.policy.applies);
   const outsidePolicy = findings.filter((f) => !f.policy.applies);
   const reviews: ReviewFinding[] = reviewItems(ix, k).map((r) => ({ deliveryId: d.id, ...r }));
@@ -227,7 +254,18 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
   let headline: string;
   let nextAction: string;
   let nextOwner: Person | undefined;
-  if (exactViolations.length) {
+  if (exactViolations.length && published) {
+    status = 'takedown-required';
+    headline = `Live since ${d.publishAt}: ${affectedFrames} restricted frame${affectedFrames === 1 ? '' : 's'} at output ${affectedSpans.map(inclusiveLabel).join(', ')}`;
+    for (const f of exactViolations) {
+      const r = ix.campaign.restrictions.find((x) => x.id === f.restrictionId)!;
+      reasons.push(
+        `The published file shows ${assetKey(r.asset)} frames ${f.sourceFrames.map(inclusiveLabel).join(', ') || inclusiveLabel(r.span)} at output ${f.outputSpans.map(inclusiveLabel).join(', ')} via ${pathSummary(f.path)}; as of ${evaluatedAt}: ${f.policy.reasons.join('; ')}`,
+      );
+    }
+    nextAction = `Take down or replace the published file on ${d.outlet}`;
+    nextOwner = d.owner ?? d.editor;
+  } else if (exactViolations.length) {
     status = 'hold';
     const first = affectedSpans[0]!;
     headline = `${affectedFrames} restricted frame${affectedFrames === 1 ? '' : 's'} at output ${affectedSpans.map(inclusiveLabel).join(', ')}`;
@@ -241,13 +279,20 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
     nextOwner = d.editor ?? d.owner;
   } else if (uncertainViolations.length || reviews.length) {
     status = 'review-required';
-    headline = uncertainViolations.length
+    headline = (published ? 'Published: ' : '') + (uncertainViolations.length
       ? `Possible exposure at output ${union(uncertainViolations.flatMap((f) => f.outputSpans)).map(inclusiveLabel).join(', ')}`
-      : `${reviews.length} unresolved reference${reviews.length === 1 ? '' : 's'}`;
+      : `${reviews.length} unresolved reference${reviews.length === 1 ? '' : 's'}`);
     for (const f of uncertainViolations) reasons.push(`${f.certainty} exposure via ${pathSummary(f.path)}: ${f.notes.join('; ') || 'certainty not exact'}`);
     for (const r of reviews) reasons.push(`${r.issue.message} (output ${inclusiveLabel(r.span)})`);
     nextAction = 'Confirm media identity or inspect the flagged frames';
     nextOwner = d.editor ?? d.owner;
+  } else if (published) {
+    // Already public: export verification and approval are history, not release gates.
+    status = 'published';
+    headline = atRelease.length ? 'Published inside a restriction window that has since ended' : 'Published; no restriction applies to it now';
+    for (const f of atRelease) reasons.push(`At release (${d.publishAt}) output ${f.outputSpans.map(inclusiveLabel).join(', ')} was restricted: ${f.policy.reasons.join('; ')}. Record the breach; no takedown is needed now.`);
+    for (const f of outsidePolicy) reasons.push(`As of ${evaluatedAt}: ${f.policy.reasons.join('; ')}`);
+    nextAction = 'None; keep watching for new restrictions';
   } else if (!verification.ok) {
     status = 'replacement-awaiting-verification';
     headline = verification.label;
@@ -275,6 +320,7 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
   }
   if (exactViolations.length && reviews.length) for (const r of reviews) reasons.push(`Also needs review: ${r.issue.message}`);
   if (status === 'hold' && !verification.ok) reasons.push(`Render: ${verification.label}`);
+  if (published && status !== 'takedown-required' && status !== 'published') reasons.push(`Already public since ${d.publishAt} (as of ${evaluatedAt}).`);
   return {
     delivery: d,
     editKey: k,
@@ -293,6 +339,8 @@ function analyzeDelivery(ix: CampaignIndex, d: Delivery, opts: AnalyzeOptions): 
     findingsDigest,
     ...(nextOwner ? { nextOwner } : {}),
     nextAction,
+    published,
+    evaluatedAt,
   };
 }
 

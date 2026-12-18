@@ -40,7 +40,7 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
   const incomplete: string[] = [];
   for (const d of a.deliveries) {
     if (d.status === 'review-required') incomplete.push(`${d.delivery.id}: ${d.headline}`);
-    if (!d.verification.ok) incomplete.push(`${d.delivery.id}: ${d.verification.label}`);
+    if (!d.verification.ok && !d.published) incomplete.push(`${d.delivery.id}: ${d.verification.label}`);
   }
   for (const [k, v] of Object.entries(x.integrations ?? {})) if (v !== 'verified') incomplete.push(`integration ${k}: ${v}`);
   const deliveries = a.deliveries.map((d) => ({

@@ -36,7 +36,7 @@ export const tokenOf = (key: string): string => `CR-${key.slice(0, 10)}`;
 
 /** Dry-run list of Jira work for an incident. No I/O. */
 export function proposeIncident(c: Campaign, a: CampaignAnalysis, plan: RepairPlan, installation: string): IncidentProposal {
-  const holds = a.deliveries.filter((d) => d.status === 'hold' || d.status === 'review-required');
+  const holds = a.deliveries.filter((d) => d.status === 'hold' || d.status === 'takedown-required' || d.status === 'review-required');
   const incidentRevision = sha256Text(JSON.stringify([a.campaignDigest, plan.solve.chosen])).slice(0, 16);
   const mk = (role: ProposedIssue['role'], subject: string, summary: string, description: string, assignee: Person | undefined, linkTo: string[]): ProposedIssue => {
     const key = idempotencyKey(installation, c.id, incidentRevision, role, subject);
