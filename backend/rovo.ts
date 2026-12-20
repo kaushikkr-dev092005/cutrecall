@@ -1,10 +1,12 @@
 /**
- * Read-only Rovo actions. They call the same engine as the UI on the stored campaign revision
- * and return facts with their provenance. They never write.
+ * Rovo actions. They share the workbench engine. Check handoff also reads visible linked work again. Results come
+ * with their provenance. The only write is a draft restriction, which changes nothing until the producer
+ * confirms it in CutRecall.
  */
+import type { recheckGraph } from './service.ts';
 import { analyzeCampaign, planRepairs, inclusiveLabel, pathSummary, describeInstant, parseInstant, assetKey, type Campaign } from '../packages/engine/src/index.ts';
 
-const tag = (c: Campaign, revision: number) => ({ campaign: c.label, campaignRevision: revision, sampleData: c.synthetic, computedBy: 'CutRecall engine on the saved revision (not simulated)' });
+const tag = (c: Campaign, revision: number) => ({ campaign: c.label, campaignRevision: revision, sampleData: c.synthetic, computedBy: 'Saved campaign only. For current linked work use Check handoff.' });
 
 function findDelivery(c: Campaign, q: string | undefined) {
   if (!q) return undefined;
@@ -88,4 +90,61 @@ export function listPendingEvidence(c: Campaign, revision: number, q?: string) {
       ...(d.status === 'hold' ? [`${d.delivery.label}: hold at output ${d.affectedSpans.map(inclusiveLabel).join(', ')}; a repaired, verified export is required`] : []),
     ]);
   return { ...tag(c, revision), pending: items, lineageIssues: a.lineageIssues.map((i) => i.message), complete: items.length === 0 };
+}
+
+/** Small output for chat. Never return raw Jira text, cached invisible keys or platform identifiers. */
+export function handoffAnswer(reference: string, { run, changed, checkedAt }: Awaited<ReturnType<typeof recheckGraph>>) {
+  const h = run.comparison;
+  const conflicts = h.mapped.filter(d => d.doneButBlocked);
+  const missingStatus = h.mapped.filter(d => !d.category).length;
+  const issuesToReview = run.delta.triage.length + run.delta.removed.length + missingStatus;
+  const rows = [...h.mapped].sort((a, b) => Number(b.doneButBlocked) - Number(a.doneButBlocked) || Number(b.added) - Number(a.added));
+  const limit = 6;
+  const clipped = rows.length > limit || (h.oldPlanMisses?.length ?? 0) > limit || h.repairs.length > limit ||
+    rows.some(r => r.evidence.length > 2);
+  const partial = run.truncated || clipped || issuesToReview > 0 || !run.returnedKeys.length;
+  const compact = <T extends HandoffRow>(row: T) => ({ ...row, evidence: row.evidence.slice(0, 2) });
+  return {
+    reference, comparedAt: checkedAt, rereadAt: run.at, root: run.campaignIssue, revision: run.revision,
+    read: run.query, coverage: partial ? 'limited, review required' : 'visible linked work only',
+    changedSinceWorkbench: changed, syntheticMedia: h.sample, graphPages: run.pages,
+    graphIncomplete: run.truncated, unmapped: run.delta.triage.length, noLongerVisible: run.delta.removed.length,
+    unknownStatus: missingStatus, abbreviated: clipped, visibleCount: run.returnedKeys.length,
+    jiraDoneButBlocked: conflicts.length, mapped: rows.slice(0, limit).map(compact),
+    original: h.before, withLinks: h.after,
+    oldPlanMisses: h.oldPlanMisses?.slice(0, limit).map(compact) ?? null,
+    proposedRepairs: h.repairs.slice(0, limit), remainingExposureCount: h.newPlanResidual?.length ?? null,
+    remainingReviews: h.newPlanReviews.length, basis: h.planBasis,
+    instruction: [
+      changed ? 'Results changed. Tell the user to refresh the workbench first.' : 'Compare the saved plan and visible linked work.',
+      partial ? 'Coverage is limited. Do not infer safety or link deletion from absence.' : '',
+      'Jira completion is workflow status only. Production owners come from the campaign. Cite exact frames, revision and Jira keys. Never authorize publication.',
+    ].filter(Boolean).join(' '),
+  };
+}
+type HandoffRow = import('../packages/engine/src/index.ts').Handoff['mapped'][number] |
+  NonNullable<import('../packages/engine/src/index.ts').Handoff['oldPlanMisses']>[number];
+
+/** What the agent tells the user about a stored draft. */
+export function describeDraft(c: Campaign, revision: number, s: { draft: import('../packages/engine/src/index.ts').RestrictionDraft; createdAt: string }) {
+  const d = s.draft;
+  const zone = c.zone;
+  const when = (iso?: string) => (iso ? describeInstant(parseInstant(iso), zone).local : null);
+  return {
+    ...tag(c, revision),
+    draftId: d.id,
+    state: d.restriction ? 'ready for the producer to confirm' : 'needs answers before it can be confirmed',
+    readFrom: d.source.issueKey ? `${d.source.issueKey}${d.source.commentId ? ` comment ${d.source.commentId}` : ''}${d.source.author ? ` by ${d.source.author}` : ''}` : 'text supplied in the conversation',
+    instruction: d.source.text,
+    proposed: {
+      source: d.asset ? `${d.asset.label} (${d.asset.id}), matched "${d.asset.matched}"` : null,
+      frames: d.span ? inclusiveLabel(d.span) : null,
+      restrictedBefore: when(d.before),
+      restrictedFrom: when(d.notBefore),
+      revises: d.replaces ? `${d.replaces.id} r${d.replaces.revision}` : 'new restriction',
+    },
+    assumptions: d.assumptions,
+    questions: d.questions,
+    next: 'Open Apps → CutRecall → Release gate & intake → Embargo intake to review the change and confirm it. Nothing changes until the producer confirms and saves.',
+  };
 }

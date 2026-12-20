@@ -5,6 +5,9 @@
  */
 import {
   analyzeCampaign,
+  compareHandoff,
+  projectLinks,
+  type Handoff,
   buildEvidence,
   chainEvent,
   campaignDigest as digestCampaign,
@@ -15,6 +18,13 @@ import {
   reconcileGraph,
   inclusiveLabel,
   pathSummary,
+  releaseGate,
+  clearanceByIssue,
+  clearanceOf,
+  draftRestriction,
+  type GateDecision,
+  type RestrictionDraft,
+  type DraftSource,
   type AuditEvent,
   type Campaign,
   type GraphDelta,
@@ -87,16 +97,26 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
   const digest = digestCampaign(c);
   try {
     const { mediaReports, ...core } = c;
+    const reportIds: string[] = [];
     for (const report of mediaReports) {
       const key = `report:${report.sha256}`;
       const existing = await d.kv.get<MediaReport>(key);
+      let reportId = report.sha256;
       if (!existing) await d.kv.set(key, report);
-      else if (digestOf(existing) !== digestOf(report)) throw new UserError('A conflicting media report already exists for this file.');
+      else if (digestOf(existing) !== digestOf(report)) {
+        if (existing.frames !== report.frames || digestOf(existing.frameHashes) !== digestOf(report.frameHashes)) {
+          throw new UserError('The media report conflicts with the stored one for the same file (different decoded frames).');
+        }
+        // New crop metadata must not invalidate another campaign or a previously committed head.
+        reportId += ':' + digestOf(report);
+        await d.kv.set('report:' + reportId, report);
+      }
+      reportIds.push(reportId);
     }
     const text = JSON.stringify(core);
     const chunks = Math.max(1, Math.ceil(text.length / MAX_CHUNK));
     for (let i = 0; i < chunks; i++) await d.kv.set(`campaign:${c.id}:r${revision}:c${i}`, text.slice(i * MAX_CHUNK, (i + 1) * MAX_CHUNK));
-    await d.kv.set(`campaign:${c.id}:head`, { revision, digest, chunks, reports: mediaReports.map(r => r.sha256), savedAt: ctx.now(), savedBy: ctx.accountId } satisfies Head);
+    await d.kv.set(`campaign:${c.id}:head`, { revision, digest, chunks, reports: reportIds, savedAt: ctx.now(), savedBy: ctx.accountId } satisfies Head);
   } catch (error) {
     // A failed chunk must not permanently block this revision. Keep the lock if the head write actually committed.
     const published = await d.kv.get<Head>(`campaign:${c.id}:head`);
@@ -289,36 +309,118 @@ export interface GraphRun {
   readonly returnedKeys: readonly string[];
   readonly delta: GraphDelta;
   readonly errors: readonly unknown[];
-  /** The graph had more results than one page; removals were not inferred from this run. */
   readonly truncated: boolean;
   readonly source: 'teamwork-graph';
+  readonly revision: number;
+  readonly pages: number;
+  readonly comparison: Handoff;
+  readonly reference: string;
+  readonly decisionDigest: string;
 }
 
-/** Read related delivery work through the real Teamwork Graph and reconcile it with the campaign. */
-export async function refreshGraph(d: Deps, ctx: Ctx, campaignIssueKey: string): Promise<GraphRun> {
-  if (!d.graph || !d.jira) throw new UserError('Teamwork Graph is not connected in this environment.');
-  const s = await currentCampaign(d);
+interface CheckTarget { campaignId: string; revision: number; digest: string }
+interface Reference extends CheckTarget {
+  reference: string; root: string; cloudId: string; at: string; decisionDigest: string;
+}
+const viewerKey = (accountId: string) => digestOf(accountId);
+const lastCheckKey = (accountId: string) => `handoff:${viewerKey(accountId)}`;
+const lastRunKey = (id: string, actor: string) => `graphrun:${id}:${viewerKey(actor)}`;
+const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+
+/** A fresh read for the workbench or agent. Never consume another viewer's graph snapshot. */
+async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarget) {
+  if (!d.graph || !d.jira || !ctx.accountId || !ctx.cloudId) throw new UserError('Connect Jira and Teamwork Graph as a signed-in user.');
+  if (!KEY.test(root)) throw new UserError('Enter the Jira key of the campaign.');
+  if (target && !/^[A-Za-z0-9_.-]{1,64}$/.test(target.campaignId)) throw new UserError('Invalid campaign ID.');
+  const s = target ? await loadCampaign(d, target.campaignId) : await currentCampaign(d);
   if (!s) throw new UserError('No campaign saved yet.');
-  const issue = await d.jira.issue(campaignIssueKey);
-  if (!issue) throw new UserError(`Work item ${campaignIssueKey} is not visible to you.`);
+  if (target && (s.revision !== target.revision || s.digest !== target.digest)) throw new ConflictError('The saved revision changed. Refresh the campaign before comparing linked work.');
+  if (s.campaign.campaignIssueKey && s.campaign.campaignIssueKey !== root) throw new UserError('Use the campaign work item saved with this project.');
+  const issue = await d.jira.issue(root);
+  if (!issue || issue.key !== root) throw new UserError('This campaign item is no longer visible under that key. Check Jira and try again.');
   const ari = `ari:cloud:jira:${ctx.cloudId}:issue/${issue.id}`;
-  const res = await d.graph.hierarchy(ari, ['LINKED', 'CHILD']);
-  const prev = (await d.kv.get<string[]>(`graph:${s.campaign.id}:${campaignIssueKey}:keys`)) ?? [];
-  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
-  const full = reconcileGraph(s.campaign, prev, res.items, mappings);
-  // A truncated page cannot prove that a link was removed: report no removals and keep the old keys in the baseline.
-  const partial = !!res.truncated || res.errors.length > 0;
+  const baselineKey = `graph:${s.campaign.id}:${root}:${viewerKey(ctx.accountId)}`;
+  const [res, prev, mappings] = await Promise.all([
+    d.graph.hierarchy(ari, ['LINKED', 'CHILD']),
+    d.kv.get<string[]>(baselineKey),
+    d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`),
+  ]);
+  // A saved delivery stays in scope even after a viewer loses visibility or a link disappears.
+  const tracked = s.campaign.deliveries.flatMap(x => x.jira?.source === 'teamwork-graph' ? [x.jira.key] : []);
+  const previous = [...new Set([...(prev ?? []), ...tracked])];
+  const full = reconcileGraph(s.campaign, previous, res.items, mappings ?? []);
+  const partial = res.truncated || res.errors.length > 0;
   const delta = partial ? { ...full, removed: [] } : full;
-  const baseline = partial ? [...new Set([...prev, ...res.items.map((i) => i.key)])] : res.items.map((i) => i.key);
-  await d.kv.set(`graph:${s.campaign.id}:${campaignIssueKey}:keys`, baseline);
-  const run: GraphRun = { at: ctx.now(), query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: campaignIssueKey, ari, accountId: ctx.accountId, returnedKeys: res.items.map((i) => i.key), delta, errors: res.errors, truncated: partial, source: 'teamwork-graph' };
-  await d.kv.set(`graphrun:${s.campaign.id}:latest`, run);
+  const seen = new Set<string>();
+  for (const j of delta.joined) {
+    const known = [...s.campaign.deliveries, ...(s.campaign.pendingDeliveries ?? [])].find(x => x.id === j.deliveryId);
+    if (!known || seen.has(j.deliveryId) || (known.jira?.key && known.jira.key !== j.item.key)) {
+      throw new UserError('Conflicting work item mappings. Review the delivery mapping before continuing.');
+    }
+    seen.add(j.deliveryId);
+  }
+  const projection = projectLinks(s.campaign, delta, root);
+  const comparison = compareHandoff(s.campaign, projection, delta.joined);
+  const returnedKeys = res.items.map(i => i.key).sort();
+  const decisionDigest = digestOf({ root, ari, revision: s.revision, partial,
+    items: [...res.items].sort((a,b) => a.key.localeCompare(b.key)).map(i => [i.key, i.ari, i.status, i.statusCategory]),
+    projection: comparison.projectedDigest, removed: delta.removed.map(x => x.key).sort(),
+    before: comparison.before, after: comparison.after, repairs: comparison.repairs });
+  const at = ctx.now();
+  const reference = digestOf([ctx.accountId, decisionDigest, at]).slice(0, 12).toUpperCase();
+  const run: GraphRun = {
+    at, reference, decisionDigest, query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: root,
+    ari, accountId: ctx.accountId, returnedKeys, delta, errors: res.errors, truncated: partial,
+    pages: res.pages ?? 1, revision: s.revision, source: 'teamwork-graph', comparison,
+  };
+  const head = await d.kv.get<Head>(`campaign:${s.campaign.id}:head`);
+  if (head?.revision !== s.revision || head.digest !== s.digest) throw new ConflictError('The project changed during the graph read. Refresh and try again.');
+  const ref: Reference = { reference, root, decisionDigest, at, cloudId: ctx.cloudId, campaignId: s.campaign.id, revision: s.revision, digest: s.digest };
+  // Keep unresolved mapped links in view across retries until the relationship returns.
+  const retained = partial ? previous : delta.removed.filter(x => x.deliveryId).map(x => x.key);
+  const baseline = [...new Set([...retained, ...returnedKeys])];
+  return { run, ref, baselineKey, baseline };
+}
+
+export async function refreshGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarget): Promise<GraphRun> {
+  const { run, ref, baselineKey, baseline } = await inspectGraph(d, ctx, root, target);
+  await d.kv.set(baselineKey, baseline);
+  // Keep proof small. No unbounded media payloads, Jira text or raw GraphQL response in KVS.
+  const { at, query, delta, source, revision, truncated } = run;
+  await d.kv.set(lastRunKey(ref.campaignId, ctx.accountId), { at, query, delta, source, revision, truncated, digest: ref.digest });
+  await d.kv.set(lastCheckKey(ctx.accountId), ref);
   return run;
+}
+
+/** GET action. The short reference locates a viewer's latest check, never authorizes access. */
+export async function recheckGraph(d: Deps, ctx: Ctx, input: string) {
+  const reference = input.trim().toUpperCase();
+  if (!ctx.accountId || !/^[0-9A-F]{12}$/.test(reference)) throw new UserError('Open the handoff in CutRecall and use its current reference.');
+  const ref = await d.kv.get<Reference>(lastCheckKey(ctx.accountId));
+  if (!ref || ref.reference !== reference || (ctx.cloudId && ctx.cloudId !== ref.cloudId)) {
+    throw new UserError('That check is unavailable for this user or was replaced. Read linked work again in CutRecall.');
+  }
+  const age = Date.parse(ctx.now()) - Date.parse(ref.at);
+  if (!Number.isFinite(age) || age < 0 || age > 15 * 60_000) throw new UserError('Check expired. Read linked work again in CutRecall.');
+  // The site ID is taken from the signed-in workbench context, never from an agent argument.
+  const { run } = await inspectGraph(d, { ...ctx, cloudId: ref.cloudId }, ref.root, ref);
+  return { run, changed: run.decisionDigest !== ref.decisionDigest, checkedAt: ref.at };
 }
 
 export async function setMapping(d: Deps, campaignId: string, link: WorkLink): Promise<WorkLink[]> {
   if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(link.issueKey)) throw new UserError('Issue key must look like PROJ-123');
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(campaignId)) throw new UserError('Invalid project ID.');
+  const saved = await loadCampaign(d, campaignId);
+  if (!saved || ![...saved.campaign.deliveries, ...(saved.campaign.pendingDeliveries ?? [])].some(x => x.id === link.deliveryId)) {
+    throw new UserError('Map a delivery from the saved campaign.');
+  }
   const list = ((await d.kv.get<WorkLink[]>(`mappings:${campaignId}`)) ?? []).filter((m) => m.issueKey !== link.issueKey);
+  if (list.some(m => m.deliveryId === link.deliveryId)) throw new UserError('That delivery already has a mapping. Use one work item per delivery.');
+  // The workflow validator runs without the user's open browser tab. Bind it to this project.
+  const binding = 'mapped-campaign:' + link.issueKey;
+  if (!(await d.kv.setIfAbsent(binding, campaignId)) && await d.kv.get<string>(binding) !== campaignId) {
+    throw new UserError('This work item already belongs to another campaign. Choose a different work item.');
+  }
   list.push(link);
   await d.kv.set(`mappings:${campaignId}`, list);
   return list;
@@ -329,14 +431,23 @@ export async function evidence(d: Deps, ctx: Ctx, integrations: Record<string, '
   if (!s) throw new UserError('No campaign saved yet.');
   const a = analyzeCampaign(s.campaign);
   const plan = planRepairs(s.campaign, {}, a);
-  const run = await d.kv.get<GraphRun>(`graphrun:${s.campaign.id}:latest`);
+  const last = await d.kv.get<Pick<GraphRun, 'at' | 'query' | 'source' | 'delta' | 'revision' | 'truncated'> & { digest: string }>(lastRunKey(s.campaign.id, ctx.accountId));
+  const run = last && last.revision === s.revision && last.digest === s.digest && !last.truncated ? last : null;
   return buildEvidence(s.campaign, a, plan, { generatedAt: ctx.now(), audit: await auditTrail(d, s.campaign.id), integrations, ...(run ? { graph: { at: run.at, query: run.query, delta: run.delta, source: run.source } } : {}) });
+}
+
+async function campaignForIssue(d: Deps, issueKey: string) {
+  const id = await d.kv.get<string>('mapped-campaign:' + issueKey);
+  if (!id) return currentCampaign(d); // older installations have no reverse mapping
+  const saved = await loadCampaign(d, id);
+  if (!saved) throw new UserError('The project for this mapped work item cannot be loaded.');
+  return saved;
 }
 
 /** What the issue panel shows for one work item. */
 export async function issueContext(d: Deps, issueKey: string) {
   const generated = await d.kv.get<{ campaignId: string; deliveryId?: string; role: string; summary: string }>(`issue:${issueKey}`);
-  const s = generated ? await loadCampaign(d, generated.campaignId) : await currentCampaign(d);
+  const s = generated ? await loadCampaign(d, generated.campaignId) : await campaignForIssue(d, issueKey);
   if (!s) return { campaign: null };
   const a = analyzeCampaign(s.campaign);
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
@@ -345,6 +456,110 @@ export async function issueContext(d: Deps, issueKey: string) {
   return {
     campaign: { id: s.campaign.id, label: s.campaign.label, revision: s.revision, synthetic: s.campaign.synthetic },
     generated,
-    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
+    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, clearance: clearanceOf(x), headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
   };
+}
+
+/**
+ * Release Gate check for one work item, run by the Jira workflow validator. Unlinked work items pass.
+ * A refusal is written to the audit trail so the record shows who tried to publish what.
+ */
+export async function gateCheck(d: Deps, ctx: Ctx, issueKey: string): Promise<GateDecision & { campaignId?: string; revision?: number }> {
+  const s = await campaignForIssue(d, issueKey);
+  if (!s) return { allow: true, message: 'No CutRecall campaign is saved on this site.', lines: [], checkedAt: ctx.now() };
+  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
+  const pending = mappings.find(m => m.issueKey === issueKey && !s.campaign.deliveries.some(x => x.id === m.deliveryId));
+  const g: GateDecision = pending ? {
+    allow: false, checkedAt: ctx.now(),
+    message: 'CutRecall cannot verify this mapped delivery yet. Read linked work, review the preview and save the campaign before publishing.',
+    lines: [{ deliveryId: pending.deliveryId ?? 'unknown', label: 'Pending delivery', clearance: 'Review required', blocks: true, reason: 'Pending mapping' }],
+  } : releaseGate(s.campaign, issueKey, { now: ctx.now(), mappings });
+  if (!g.allow) await audit(d, ctx, s.campaign.id, 'gate.refused', `${issueKey}: ${g.lines.filter((l) => l.blocks).map((l) => `${l.deliveryId} ${l.clearance}`).join(', ')}`, s.digest, s.digest);
+  return { ...g, campaignId: s.campaign.id, revision: s.revision };
+}
+
+export interface ClearanceSync {
+  readonly at: string;
+  readonly revision: number;
+  readonly fieldId?: string;
+  readonly updated: readonly { readonly key: string; readonly value: string }[];
+  readonly skipped: readonly { readonly key: string; readonly why: string }[];
+}
+
+/** Write the "Release clearance" field on every work item linked to a delivery, from the saved revision. */
+export async function syncClearance(d: Deps, ctx: Ctx, target?: CheckTarget): Promise<ClearanceSync> {
+  if (!d.jira) throw new UserError('Jira is not connected in this environment.');
+  const s = target ? await loadCampaign(d, target.campaignId) : await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet.');
+  if (target && (target.revision !== s.revision || target.digest !== s.digest)) throw new ConflictError('Reload before syncing a newer campaign revision.');
+  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
+  const values = clearanceByIssue(s.campaign, analyzeCampaign(s.campaign), mappings);
+  const updates: { issueId: string; value: string; key: string }[] = [];
+  const skipped: { key: string; why: string }[] = [];
+  for (const [key, value] of values) {
+    const ref = await d.jira.issue(key);
+    if (ref) updates.push({ issueId: ref.id, value, key });
+    else skipped.push({ key, why: 'not visible to you' });
+  }
+  let fieldId: string | undefined;
+  if (updates.length) fieldId = (await d.jira.setReleaseClearance(updates.map(({ issueId, value }) => ({ issueId, value })))).fieldId;
+  const result: ClearanceSync = { at: ctx.now(), revision: s.revision, ...(fieldId ? { fieldId } : {}), updated: updates.map(({ key, value }) => ({ key, value })), skipped };
+  await d.kv.set(`clearance:${s.campaign.id}:latest`, result);
+  return result;
+}
+export interface StoredDraft {
+  readonly draft: RestrictionDraft;
+  readonly campaignId: string;
+  /** Saved revision the draft was read against. Confirming checks the restriction did not change since. */
+  readonly revision: number;
+  readonly createdAt: string;
+  readonly createdBy: string;
+  readonly via: 'rovo' | 'workbench';
+  readonly state: 'pending' | 'applied' | 'dismissed';
+}
+
+const MAX_DRAFTS = 20;
+
+/**
+ * Draft a restriction from an instruction: pasted text, or the newest comment on a work item that names
+ * a source in the campaign. Saves the draft for review; never changes the campaign.
+ */
+export async function draftFromMessage(d: Deps, ctx: Ctx, input: { issueKey?: string; text?: string; via: StoredDraft['via'] }): Promise<StoredDraft> {
+  const s = await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet. Open CutRecall and load or import a campaign first.');
+  const key = input.issueKey?.trim().toUpperCase();
+  if (key && !/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new UserError('Work item key must look like PROJ-123');
+  let source: DraftSource;
+  if (input.text?.trim()) source = { text: input.text.trim().slice(0, 2000), ...(key ? { issueKey: key } : {}) };
+  else if (key) {
+    if (!d.jira) throw new UserError('Jira is not connected in this environment.');
+    const comments = await d.jira.comments(key, 5);
+    if (!comments.length) throw new UserError(`${key} has no comments to read.`);
+    // Newest comment that names a source in this campaign; otherwise the newest comment.
+    const named = comments.find((c) => draftRestriction(s.campaign, { text: c.text }, { now: ctx.now() }).asset) ?? comments[0]!;
+    source = { text: named.text.slice(0, 2000), issueKey: key, commentId: named.id, author: named.author, created: named.created };
+  } else throw new UserError('Give the instruction text or a work item key to read it from.');
+  const draft = draftRestriction(s.campaign, source, { now: ctx.now() });
+  const stored: StoredDraft = { draft, campaignId: s.campaign.id, revision: s.revision, createdAt: ctx.now(), createdBy: ctx.accountId, via: input.via, state: 'pending' };
+  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
+  await d.kv.set(`drafts:${s.campaign.id}`, [stored, ...list.filter((x) => x.draft.id !== draft.id)].slice(0, MAX_DRAFTS));
+  await audit(d, ctx, s.campaign.id, 'intake.draft', `${draft.id} from ${source.issueKey ?? 'pasted text'}${draft.questions.length ? ` (${draft.questions.length} open questions)` : ''}`, s.digest, s.digest);
+  return stored;
+}
+
+export async function listDrafts(d: Deps): Promise<StoredDraft[]> {
+  const s = await currentCampaign(d);
+  return s ? ((await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? []) : [];
+}
+
+/** Record that the producer applied (and saved) or dismissed a draft. */
+export async function setDraftState(d: Deps, ctx: Ctx, id: string, state: 'applied' | 'dismissed'): Promise<StoredDraft[]> {
+  const s = await currentCampaign(d);
+  if (!s) throw new UserError('No campaign saved yet.');
+  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
+  if (!list.some((x) => x.draft.id === id)) throw new UserError(`Draft ${id} not found.`);
+  const next = list.map((x) => (x.draft.id === id ? { ...x, state } : x));
+  await d.kv.set(`drafts:${s.campaign.id}`, next);
+  await audit(d, ctx, s.campaign.id, `intake.${state}`, id, s.digest, s.digest);
+  return next;
 }

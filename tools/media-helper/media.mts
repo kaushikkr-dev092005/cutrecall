@@ -61,19 +61,49 @@ export const frameHash = (f: Buffer): string => createHash('sha256').update(f).d
 
 /** 64-bit difference hash of the luma plane: 9x8 box-averaged grid, bit = left < right. */
 export function dhash(f: Buffer, width: number, height: number): string {
+  return dhashRect(f, width, 0, 0, width, height);
+}
+
+/** dHash of one rectangle of the luma plane (stride = frame width). */
+export function dhashRect(f: Buffer, stride: number, rx: number, ry: number, width: number, height: number): string {
   const gw = 9, gh = 8;
   const cells = new Float64Array(gw * gh);
   for (let gy = 0; gy < gh; gy++)
     for (let gx = 0; gx < gw; gx++) {
-      const x0 = Math.floor((gx * width) / gw), x1 = Math.floor(((gx + 1) * width) / gw);
-      const y0 = Math.floor((gy * height) / gh), y1 = Math.floor(((gy + 1) * height) / gh);
+      const x0 = rx + Math.floor((gx * width) / gw), x1 = rx + Math.floor(((gx + 1) * width) / gw);
+      const y0 = ry + Math.floor((gy * height) / gh), y1 = ry + Math.floor(((gy + 1) * height) / gh);
       let s = 0;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) s += f[y * width + x]!;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) s += f[y * stride + x]!;
       cells[gy * gw + gx] = s / Math.max(1, (x1 - x0) * (y1 - y0));
     }
   let bits = 0n;
   for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < 8; gx++) bits = (bits << 1n) | (cells[gy * gw + gx]! < cells[gy * gw + gx + 1]! ? 1n : 0n);
   return bits.toString(16).padStart(16, '0');
+}
+
+/**
+ * Regions hashed per source frame so cropped deliveries and cropped stills still match: two centred
+ * crops (10% and 20%), a centred square, and seventeen 9:16 vertical windows across the width.
+ */
+export function cropRegions(width: number, height: number): { name: string; x: number; y: number; w: number; h: number }[] {
+  const vw = Math.min(1, (height * 9) / 16 / width);
+  const sq = Math.min(1, height / width);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const out = [
+    { name: 'centre 90%', x: 0.05, y: 0.05, w: 0.9, h: 0.9 },
+    { name: 'centre 80%', x: 0.1, y: 0.1, w: 0.8, h: 0.8 },
+    { name: 'centre square', x: r3((1 - sq) / 2), y: 0, w: r3(sq), h: 1 },
+  ];
+  for (let k = 0; k <= 16; k++) out.push({ name: `vertical 9:16 at ${Math.round((k / 16) * 100)}%`, x: r3(((1 - vw) * k) / 16), y: 0, w: r3(vw), h: 1 });
+  return out;
+}
+
+export function regionHashes(f: Buffer, width: number, height: number, regions: readonly { x: number; y: number; w: number; h: number }[]): string[] {
+  return regions.map((r) => {
+    const x = Math.round(r.x * width), y = Math.round(r.y * height);
+    const w = Math.min(width - x, Math.round(r.w * width)), h = Math.min(height - y, Math.round(r.h * height));
+    return dhashRect(f, width, x, y, w, h);
+  });
 }
 
 export function blankFrame(width: number, height: number): Buffer {
@@ -94,11 +124,15 @@ export interface MediaReportOut {
   generatedAt: string;
   frameHashes: string[];
   dhash: string[];
+  regions?: { name: string; x: number; y: number; w: number; h: number }[];
+  regionDhash?: string[][];
   blankFrameHash: string;
 }
 
-export function mediaReport(path: string, generatedAt = new Date().toISOString()): MediaReportOut {
+/** With egions, also hash crop regions of every frame (for source media, so cropped uses can be found). */
+export function mediaReport(path: string, generatedAt = new Date().toISOString(), o: { regions?: boolean } = {}): MediaReportOut {
   const { width, height, frames } = decodeFrames(path);
+  const regions = o.regions ? cropRegions(width, height) : undefined;
   return {
     schema: 'cutrecall.mediareport/1',
     sha256: sha256File(path),
@@ -111,6 +145,7 @@ export function mediaReport(path: string, generatedAt = new Date().toISOString()
     generatedAt,
     frameHashes: frames.map(frameHash),
     dhash: frames.map((f) => dhash(f, width, height)),
+    ...(regions ? { regions, regionDhash: frames.map((f) => regionHashes(f, width, height, regions)) } : {}),
     blankFrameHash: frameHash(blankFrame(width, height)),
   };
 }

@@ -101,14 +101,16 @@ describe('forgeGraph', () => {
   it('runs the curated jiraWorkItemHierarchy query as the user and keeps only work items', async () => {
     responder = () => ({
       status: 200,
-      body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', summary: 'Teaser', status: { name: 'To Do' } } }, { node: { __typename: 'Other' } }, { node: null }] } } },
+      body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', status: { name: 'To Do', statusCategory: { key: 'new' } } } }, { node: { __typename: 'Other' } }, { node: null }] } } },
     });
     const out = await forgeGraph.hierarchy('ari:cloud:jira:c:issue/1', ['LINKED', 'CHILD']);
-    expect(out.items).toEqual([{ ari: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', summary: 'Teaser', status: 'To Do' }]);
+    expect(out.items).toEqual([{ ari: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', status: 'To Do', statusCategory: 'new' }]);
     expect(calls[0]!.op).toBe('cutrecall_relatedDeliveries');
-    expect(calls[0]!.variables).toEqual({ id: 'ari:cloud:jira:c:issue/1', kinds: ['LINKED', 'CHILD'] });
-    expect(calls[0]!.query).toContain('jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25)');
-    expect(calls[0]!.query).not.toMatch(/cypherQuery/);
+    expect(calls[0]!.variables).toEqual({ id: 'ari:cloud:jira:c:issue/1', kinds: ['LINKED', 'CHILD'], after: null });
+    expect(calls[0]!.query).toContain('jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25, after: $after)');
+    expect(calls[0]!.query).toContain('statusCategory { key }');
+    expect(calls[0]!.query).not.toMatch(/cypherQuery|summary/);
+    expect(out.truncated).toBe(true); // hidden or malformed edges cannot establish removal
   });
 
   it('a GraphQL response without data is unavailable, never an empty result', async () => {
@@ -128,10 +130,75 @@ describe('forgeGraph', () => {
     expect(await forgeGraph.hierarchy('ari:x', ['LINKED'])).toMatchObject({ items: [{ key: 'LIV-9' }], truncated: true });
   });
 
+  it('reads the next cursor and deduplicates a repeated work item', async () => {
+    responder = c => {
+      const second = (c.variables as { after: string }).after === 'p2';
+      const edges = (second ? ['1', '2'] : ['1']).map(id => ({ node: {
+        __typename: 'JiraWorkItem', id: 'ari:' + id, key: 'LIV-' + id,
+        status: { name: 'Delivered', statusCategory: { key: 'done' } },
+      } }));
+      return { status: 200, body: { data: { jiraWorkItemHierarchy: { edges,
+        pageInfo: { hasNextPage: !second, endCursor: second ? null : 'p2' } } } } };
+    };
+    const answer = await forgeGraph.hierarchy('ari:x', ['LINKED']);
+    expect(calls).toHaveLength(2);
+    expect(answer.pages).toBe(2);
+    expect(answer.items.map(x => x.key)).toEqual(['LIV-1', 'LIV-2']);
+    expect(answer.items[1]?.statusCategory).toBe('done');
+    expect(answer.truncated).toBe(false);
+  });
+
+  it('stops at four pages and treats a missing edges array as an outage', async () => {
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [],
+      pageInfo: { hasNextPage: true, endCursor: String(calls.length) } } } } });
+    expect(await forgeGraph.hierarchy('ari:x', ['CHILD'])).toMatchObject({ pages: 4, truncated: true });
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false } } } } });
+    await expect(forgeGraph.hierarchy('ari:x', ['CHILD'])).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
   it('echo succeeds only on the exact echoed string', async () => {
     responder = () => ({ status: 200, body: { data: { echo: 'cutrecall' } } });
     expect((await forgeGraph.echo()).ok).toBe(true);
     responder = () => ({ status: 200, body: { data: { echo: 'other' } } });
     expect((await forgeGraph.echo()).ok).toBe(false);
+  });
+});
+
+describe('Forge entry points with simulated platform transport', () => {
+  it('gets a new graph answer from the GET action and refuses to use a reference from another user', async () => {
+    const { racing } = await import('../../packages/engine/test/helpers.ts');
+    const { resolver, rovoCheckHandoff } = await import('../../backend/index.ts');
+    const { campaign } = racing();
+    const invoke = (functionKey: string, payload: object) => resolver({ call: { functionKey, payload },
+      context: { cloudId: 'cloud-1' } }, { principal: { accountId: 'acc-1' }, installContext: 'site' }) as
+        Promise<{ ok: boolean; data: { revision: number; digest: string; reference: string } }>;
+    let done = true;
+    responder = c => c.kind === 'jira'
+      ? { status: 200, body: { id: '1001', key: c.path?.includes('LIV-5') ? 'LIV-5' : 'LIV-1', fields: {} } }
+      : { status: 200, body: { data: { jiraWorkItemHierarchy: {
+        edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:cloud-1:issue/1005', key: 'LIV-5',
+          status: { name: done ? 'Closed' : 'Reviewing', statusCategory: { key: done ? 'done' : 'indeterminate' } } } }],
+        pageInfo: { hasNextPage: false },
+      } } } };
+    const saved = await invoke('saveCampaign', { campaign, expectedRevision: null });
+    expect(saved.ok).toBe(true);
+    expect((await invoke('setMapping', { campaignId: campaign.id, issueKey: 'LIV-5', deliveryId: 'teaser' })).ok).toBe(true);
+    const read = await invoke('refreshGraph', { issueKey: 'LIV-1', campaignId: campaign.id, expectedRevision: 1, digest: saved.data.digest });
+    expect(read.ok).toBe(true);
+    const input = { reference: read.data.reference.toLowerCase(), accountId: 'acc-1' };
+    const previous = structuredClone(store);
+    expect(await rovoCheckHandoff(input, { accountId: 'acc-2' })).toMatchObject({ verified: false, state: 'unknown' });
+    expect(await rovoCheckHandoff(input, { accountId: 'acc-1' })).toMatchObject({ changedSinceWorkbench: false, jiraDoneButBlocked: 1 });
+    done = false;
+    expect(await rovoCheckHandoff(input, { accountId: 'acc-1' })).toMatchObject({ changedSinceWorkbench: true, jiraDoneButBlocked: 0 });
+    expect(calls.filter(x => x.kind === 'twg')).toHaveLength(3);
+    expect(await invoke('confirmGraphPreview', input)).toMatchObject({ ok: false, code: 'conflict' });
+    done = true;
+    expect(await invoke('confirmGraphPreview', input)).toMatchObject({ ok: true, data: { digest: expect.any(String) } });
+    expect(store).toEqual(previous);
+    responder = () => ({ status: 403, body: { message: 'secret text' } });
+    const denied = await rovoCheckHandoff(input, { accountId: 'acc-1' });
+    expect(denied).toMatchObject({ verified: false, state: 'unknown' });
+    expect(JSON.stringify(denied)).not.toMatch(/secret text|LIV-5/);
   });
 });

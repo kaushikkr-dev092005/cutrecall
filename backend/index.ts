@@ -9,6 +9,7 @@ const deps: svc.Deps = { kv: forgeKv, jira: forgeJira, graph: forgeGraph };
 
 interface ForgeContext {
   accountId?: string;
+  principal?: { accountId?: string };
   cloudId?: string;
   installContext?: string;
   extension?: { issue?: { key?: string; id?: string } };
@@ -35,7 +36,7 @@ async function wrap<T>(f: () => Promise<T>): Promise<Out<T>> {
     if (e instanceof ConflictError) return { ok: false, error: err.message, code: 'conflict' };
     if (e instanceof UserError) return { ok: false, error: err.message, code: 'user' };
     if (err.status === 401 || err.status === 403) return { ok: false, error: err.message, code: 'permission' };
-    if (e instanceof GraphUnavailableError) return { ok: false, error: `${err.message}. Nothing was changed; the previous graph result still stands.`, code: 'unavailable' };
+    if (e instanceof GraphUnavailableError) return { ok: false, error: `${err.message}. No current graph result. Previous records were left unchanged.`, code: 'unavailable' };
     console.error('cutrecall resolver error', err.message);
     return { ok: false, error: err.message, code: 'internal' };
   }
@@ -84,9 +85,41 @@ resolver.define('getState', async ({ payload }) =>
 resolver.define('saveCampaign', async ({ payload, context }) =>
   wrap(async () => {
     const p = payload as { campaign: unknown; expectedRevision: number | null; action?: string };
-    return svc.saveCampaign(deps, ctxOf(context as ForgeContext), p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80));
+    const ctx = ctxOf(context as ForgeContext);
+    const saved = await svc.saveCampaign(deps, ctx, p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80));
+    // Keep the Release clearance field in step with the saved revision. Best effort: the save already committed.
+    let clearance: svc.ClearanceSync | { error: string };
+    try {
+      clearance = await svc.syncClearance(deps, ctx, { campaignId: (p.campaign as { id: string }).id, ...saved });
+    } catch (e) {
+      clearance = { error: (e as Error).message };
+    }
+    return { ...saved, clearance };
   }),
 );
+
+resolver.define('draftFromMessage', async ({ payload, context }) =>
+  wrap(async () => {
+    const p = payload as { issueKey?: string; text?: string };
+    return svc.draftFromMessage(deps, ctxOf(context as ForgeContext), { ...(p.issueKey ? { issueKey: String(p.issueKey) } : {}), ...(p.text ? { text: String(p.text) } : {}), via: 'workbench' });
+  }),
+);
+
+resolver.define('listDrafts', async () => wrap(() => svc.listDrafts(deps)));
+
+resolver.define('setDraftState', async ({ payload, context }) =>
+  wrap(async () => {
+    const p = payload as { id?: string; state?: string };
+    if (p.state !== 'applied' && p.state !== 'dismissed') throw new UserError('state must be applied or dismissed');
+    return svc.setDraftState(deps, ctxOf(context as ForgeContext), String(p.id ?? ''), p.state);
+  }),
+);
+
+resolver.define('syncClearance', async ({ payload, context }) => wrap(() => {
+  const p = payload as { campaignId: string; revision: number; digest: string };
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(p.campaignId)) throw new UserError('Invalid campaign.');
+  return svc.syncClearance(deps, ctxOf(context as ForgeContext), p);
+}));
 
 resolver.define('listProjects', async () => wrap(() => forgeJira.projects()));
 
@@ -103,13 +136,24 @@ resolver.define('refreshGraph', async ({ payload, context }) =>
   wrap(async () => {
     const key = String((payload as { issueKey?: string }).issueKey ?? '');
     if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new UserError('Enter a work item key such as LIV-1');
-    return svc.refreshGraph(deps, ctxOf(context as ForgeContext), key);
+    const p = payload as { campaignId: string; expectedRevision: number; digest: string };
+    return svc.refreshGraph(deps, ctxOf(context as ForgeContext), key, {
+      campaignId: p.campaignId, revision: p.expectedRevision, digest: p.digest,
+    });
   }),
 );
+
+resolver.define('confirmGraphPreview', async ({ payload, context }) => wrap(async () => {
+  const reference = String((payload as { reference?: string }).reference ?? '');
+  const check = await svc.recheckGraph(deps, ctxOf(context as ForgeContext), reference);
+  if (check.changed || check.run.truncated) throw new ConflictError('Linked work changed or is incomplete. Read linked work again before previewing.');
+  return { digest: check.run.comparison.projectedDigest };
+}));
 
 resolver.define('setMapping', async ({ payload }) =>
   wrap(async () => {
     const p = payload as { campaignId: string; issueKey: string; deliveryId?: string };
+    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(p.issueKey) || !(await forgeJira.issue(p.issueKey))) throw new UserError('Enter a visible delivery work item key.');
     return svc.setMapping(deps, p.campaignId, { issueKey: p.issueKey, ...(p.deliveryId ? { deliveryId: p.deliveryId } : {}), source: 'manual' });
   }),
 );
@@ -150,4 +194,65 @@ async function withCampaign<T>(f: (c: NonNullable<Awaited<ReturnType<typeof svc.
 export const rovoTraceExposure = async (payload: { restrictionId?: string }) => withCampaign((s) => rovo.traceExposure(s.campaign, s.revision, payload?.restrictionId || undefined));
 export const rovoExplainDelivery = async (payload: { delivery?: string }) => withCampaign((s) => rovo.explainDelivery(s.campaign, s.revision, String(payload?.delivery ?? '')));
 export const rovoPreviewRepair = async (payload: { mode?: string }) => withCampaign((s) => rovo.previewRepair(s.campaign, s.revision, payload?.mode));
+/** Rovo action (CREATE): draft a restriction from a Jira comment or pasted text. Saves a draft only. */
+export const rovoDraftRestriction = async (payload: { issueKey?: string; text?: string; context?: { cloudId?: string; jira?: { issueKey?: string | number } } }, context?: { principal?: { accountId?: string }; accountId?: string }) => {
+  try {
+    // The user's accountId comes from the invocation context, never from LLM-supplied inputs.
+    const accountId = context?.principal?.accountId ?? context?.accountId;
+    if (!accountId) return { error: 'No signed-in user; drafts must be attributable.' };
+    const ctx: Ctx = { accountId, cloudId: payload?.context?.cloudId ?? '', installation: payload?.context?.cloudId ?? 'unknown', now: () => new Date().toISOString(), correlationId: Math.random().toString(36).slice(2, 12) };
+    const fromInput = typeof payload?.issueKey === 'string' && /^[A-Z][A-Z0-9_]+-\d+$/.test(payload.issueKey.trim().toUpperCase()) ? payload.issueKey : undefined;
+    const fromView = payload?.context?.jira?.issueKey !== undefined ? String(payload.context.jira.issueKey) : undefined;
+    const issueKey = fromInput ?? fromView;
+    const stored = await svc.draftFromMessage(deps, ctx, { ...(issueKey ? { issueKey } : {}), ...(payload?.text ? { text: payload.text } : {}), via: 'rovo' });
+    const s = await svc.currentCampaign(deps);
+    return s ? rovo.describeDraft(s.campaign, s.revision, stored) : { error: 'No campaign saved.' };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
 export const rovoListPendingEvidence = async (payload: { delivery?: string }) => withCampaign((s) => rovo.listPendingEvidence(s.campaign, s.revision, payload?.delivery || undefined));
+
+/** Rovo passes user identity separately from model-supplied action inputs. */
+export const rovoCheckHandoff = async (payload: { reference?: string }, context: ForgeContext = {}) => {
+  try {
+    const accountId = context.principal?.accountId ?? context.accountId ?? (await forgeJira.myself()).accountId;
+    const reference = String(payload?.reference ?? '').trim().toUpperCase();
+    const result = await svc.recheckGraph(deps, ctxOf({ ...context, accountId }), reference);
+    return rovo.handoffAnswer(reference, result);
+  } catch (e) {
+    // Raw platform errors and cached results must never become an answer.
+    const reason = e instanceof UserError || e instanceof ConflictError
+      ? e.message : 'Could not recheck Jira and Teamwork Graph as you. Verify permissions and refresh in CutRecall.';
+    return { verified: false, state: 'unknown', reason, instruction: 'Do not report a release decision or reuse earlier results.' };
+  }
+};
+
+interface ValidatorArgs {
+  issue?: { id?: string; key?: string };
+  user?: { accountId?: string };
+  context?: { cloudId?: string };
+}
+
+/**
+ * jira:workflowValidator. Refuses the transition while a linked delivery is on Hold, needs a takedown
+ * or review, has a stale or missing export, or awaits approval. Fails closed if the check cannot run.
+ */
+export const releaseGateValidator = async (args: ValidatorArgs) => {
+  const key = args?.issue?.key;
+  if (!key) return { result: false, errorMessage: 'CutRecall could not identify this work item. Retry the transition with a valid issue key.' };
+  const ctx: Ctx = {
+    accountId: args.user?.accountId ?? 'unknown',
+    cloudId: args.context?.cloudId ?? '',
+    installation: args.context?.cloudId ?? 'unknown',
+    now: () => new Date().toISOString(),
+    correlationId: Math.random().toString(36).slice(2, 12),
+  };
+  try {
+    const g = await svc.gateCheck(deps, ctx, key);
+    return g.allow ? { result: true } : { result: false, errorMessage: g.message };
+  } catch (e) {
+    console.error('cutrecall release gate error', (e as Error).message);
+    return { result: false, errorMessage: `CutRecall could not check ${key} (${(e as Error).message}). The transition stays blocked until the check succeeds. Retry in a moment.` };
+  }
+};

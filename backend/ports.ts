@@ -32,6 +32,17 @@ export interface JiraPort {
   linkTypes(): Promise<{ id: string; name: string }[]>;
   link(type: string, inward: string, outward: string): Promise<void>;
   assignable(projectKey: string, query: string): Promise<{ accountId: string; displayName: string }[]>;
+  /** Latest comments on a work item as plain text, newest first. Runs as the user. */
+  comments(key: string, max: number): Promise<JiraComment[]>;
+  /** Write CutRecall's own read-only "Release clearance" field. Runs as the app, which owns the field. */
+  setReleaseClearance(updates: readonly { issueId: string; value: string }[]): Promise<{ fieldId: string }>;
+}
+
+export interface JiraComment {
+  readonly id: string;
+  readonly author: string;
+  readonly created: string;
+  readonly text: string;
 }
 
 export interface GraphPort {
@@ -42,10 +53,11 @@ export interface GraphPort {
 }
 
 export interface GraphAnswer {
-  readonly items: { ari: string; key: string; summary?: string; status?: string }[];
+  readonly items: { ari: string; key: string; summary?: string; status?: string; statusCategory?: string }[];
+  readonly pages?: number;
   readonly raw: unknown;
   readonly errors: unknown[];
-  /** More results exist beyond this page, so a key missing from `items` is not proof that its link was removed. */
+  /** At least one page was incomplete. Do not infer a missing link. */
   readonly truncated: boolean;
 }
 

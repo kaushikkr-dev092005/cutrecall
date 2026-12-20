@@ -1,26 +1,30 @@
 # CutRecall build status
 
-Updated 18 December 2026 (IST).
+Updated 20 December 2026 IST for `feature/graph-rovo-handoff`.
 
-## Local build
+The comparison combines the redesigned workbench from `master` with the release features from `feature/release-gate-and-recall`. It adds a fresh Jira and Teamwork Graph read from Rovo, replay of the original edit plan, a reviewable comparison and project-specific lookup for newly mapped release checks.
 
-The redesigned workbench and backend bundles passed `npm run verify:local`. Run `npm run demo` and open [localhost:4173](http://localhost:4173). See the [judge walkthrough](docs/JUDGE.md) for both scenarios.
+## Local verification
+
+Checked with Node 24 on Linux. The Atlassian API tests use simulated responses. Browser tests run in Chromium.
 
 | Check | Result |
 |---|---|
-| Strict TypeScript and production bundles | Passed |
-| Engine and integration tests | 103 passed, including 35 integration tests using fakes |
-| Offline verification | 19 checks passed |
-| Media verification | 22 files and 4,454 decoded frames matched |
-| Kit verification with OTIO and FFmpeg | 960 decoded frame comparisons passed |
-| Playwright in Chromium | 15 passed, including a 390 px viewport and a 320 px issue panel with a simulated Forge bridge |
-| Forge manifest schema | Passed |
-| Local demo ZIP | Extracted, launched and tested both projects on loopback with no external browser requests |
+| `npm run verify:local` | Passed, including TypeScript, the production build and the following checks |
+| `npm test` | 110 engine tests and 67 integration tests passed |
+| `npm run verify:offline` | 19 checks passed |
+| `npm run validate:manifest` | Schema passed with 6 actions, 1 agent, 1 validator and 1 custom field |
+| `npm run test:e2e` | 25 passed, including the narrow view and a simulated Forge bridge |
+| `npm run verify:media` | All 22 files matched, with 4,454 decoded frames |
+| `npm run verify:otio-export` | OpenTimelineIO 0.18.1 read all 12 exports |
+| `cd kit && python verify_kit.py --otio --media` | 7 timelines, 8 cases, 24 end boundaries and 960 decoded frame comparisons passed |
 
-To recreate the ZIP, run `npm run build` and `python tools/package-demo.py`. Extract `dist/CutRecall-local.zip` and run `python start.py` with Python 3.10 or later. No Node installation is required for the extracted demo.
+The clean-take still was regenerated from the kit video with FFmpeg 9.0.2 and verified against the original Git blob before the final test run. Its bytes are unchanged.
 
-## Atlassian verification
+## What remains unverified
 
-The existing development installation on kaushiksworkspace-50acae93.atlassian.net is version 2, app ID 763e43cb-5801-41e1-8481-19b42c84bb46. The CLI reported it as up to date on 18 December. The new workbench stays local by request.
+The earlier release branch records a version 3 development installation on 18 December. That build predates this comparison. This combined branch has no verified Forge lint, deployment, live app test or judge installation link. The new issue-status scope requires an installation upgrade on an existing site.
 
-Live Jira reads and writes, Teamwork Graph permissions and results, issue-panel behavior, Rovo responses and a separate-site installation remain unverified. The CLI warns that local Node 26 is outside its supported Node 22 and 24 versions. There is no production release or public installation link.
+Follow the [installed Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). Capture an actual relationship change, the Rovo action rereading the same reference after a status change, the Jira transition result and a separate-site installation. Keep the sample media labeled in the recording.
+
+[More test evidence](docs/EVIDENCE.md) · [Local walkthrough](docs/JUDGE.md)

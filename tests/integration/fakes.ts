@@ -73,10 +73,23 @@ export class FakeJira implements JiraPort {
   async assignable() {
     return [];
   }
+  /** Comments per work item key, newest first. */
+  commentsByKey = new Map<string, { id: string; author: string; created: string; text: string }[]>();
+  async comments(key: string, max: number) {
+    return (this.commentsByKey.get(key) ?? []).slice(0, max);
+  }
+  /** Release clearance writes, in order. */
+  clearance: { issueId: string; value: string }[] = [];
+  clearanceMissing = false;
+  async setReleaseClearance(updates: readonly { issueId: string; value: string }[]) {
+    if (this.clearanceMissing) throw new Error('The Release clearance field is not on this site yet. Run forge install --upgrade, then retry.');
+    this.clearance.push(...updates);
+    return { fieldId: 'customfield_10100' };
+  }
 }
 
 export class FakeGraph implements GraphPort {
-  items: { ari: string; key: string; summary?: string }[] = [];
+  items: { ari: string; key: string; summary?: string; status?: string; statusCategory?: string }[] = [];
   /** When set, the next hierarchy calls fail as an unavailable graph would. */
   down: string | null = null;
   truncated = false;

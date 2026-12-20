@@ -1,5 +1,5 @@
 import { CircleCheck, CirclePause, CircleHelp, Clock3, StepBack, StepForward, ScanLine, Crosshair } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import {
   describeInstant,
   inclusiveLabel,
@@ -35,7 +35,7 @@ export function when(iso: string, zone: string) {
   return { local: d.local.slice(11), date: d.local.slice(0, 10), utc: d.utc.slice(11, 16) + ' UTC' };
 }
 
-export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
+export function DecisionBoard({ a, selected, onSelect, preview, extra }: { extra?: (d: DeliveryAnalysis) => ReactNode; a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
   const rows = [...a.deliveries].sort((x, y) => parseInstant(x.delivery.publishAt) - parseInstant(y.delivery.publishAt));
   const ship = a.canShip.length;
   const waiting = a.counts['replacement-awaiting-verification'] + a.counts['awaiting-approval'];
@@ -49,7 +49,7 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
           <span className="stat ok">{ship} ready</span>
           {a.counts['review-required'] > 0 && <span className="stat review">{a.counts['review-required']} to review</span>}
           {waiting > 0 && <span className="stat wait">{waiting} awaiting evidence</span>}
-          {a.counts['takedown-required'] > 0 && <span className="stat hold">{a.counts['takedown-required']} need takedown</span>}
+          {a.counts['takedown-required'] > 0 && <span className="stat hold">{a.counts['takedown-required']} live, takedown required</span>}
           {a.counts.published > 0 && <span className="stat ok">{a.counts.published} published</span>}
         </div>
       </div>
@@ -60,6 +60,7 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
             <span className="row"><strong>{d.delivery.label}</strong><span className="time" title={w.date + ' ' + w.local + ' · ' + w.utc}><Clock3 />{w.local.slice(0, 5)}</span></span>
             <StatusLabel d={d} />
             <span className="small muted">{tone(d.status) === 'ok' && !d.published ? d.outsidePolicy.length ? 'Outside the active window' : 'No restricted output frames' : d.headline}</span>
+            {extra?.(d)}
           </button>;
         })}
       </div>

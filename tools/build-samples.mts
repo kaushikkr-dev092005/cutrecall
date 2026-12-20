@@ -39,7 +39,7 @@ function buildRacing() {
       renders.push({ file: basename(rec.render), sha256: rec.renderSha256, frames: rec.frames, timeline: basename(rec.timeline), preview: `racing/${basename(rec.render).replace('.mp4', '.jpg')}`, renderedBy: 'kit fixture pairing (synthetic)' });
     }
   const reports = [
-    ...meta.media.map((m: any) => mediaReport(safeResolve(fx, m.path), createdAt)),
+    ...meta.media.map((m: any) => mediaReport(safeResolve(fx, m.path), createdAt, { regions: true })),
     ...meta.deliveries.flatMap((d: any) => ['v1', 'v2'].filter((v) => d[v]).map((v) => mediaReport(safeResolve(fx, d[v].render), createdAt))),
   ];
   const people = {
@@ -140,7 +140,7 @@ function buildDocumentary() {
     sprite(pth, join(mediaOut, basename(r.path).replace('.mp4', '.jpg')), r.frames);
     return { file: basename(r.path), sha256: sha256File(pth), frames: r.frames, timeline: basename(r.timeline), parents: r.parents ?? [], preview: `documentary/${basename(r.path).replace('.mp4', '.jpg')}`, renderedBy: r.renderedBy };
   });
-  const reports = [...proj.assets.map((a: any) => mediaReport(safeResolve(dir, a.path), createdAt)), ...proj.renders.map((r: any) => mediaReport(safeResolve(dir, r.path), createdAt))];
+  const reports = [...proj.assets.map((a: any) => mediaReport(safeResolve(dir, a.path), createdAt, { regions: true })), ...proj.renders.map((r: any) => mediaReport(safeResolve(dir, r.path), createdAt))];
   const bundle = { ...proj.bundle, schema: 'cutrecall.sample/1', createdAt, assets, timelines, renders, mediaReports: reports };
   writeFileSync(join(outDir, 'documentary.json'), JSON.stringify(bundle));
   console.log(`documentary.json: ${timelines.length} timelines, ${renders.length} renders, ${reports.length} media reports`);

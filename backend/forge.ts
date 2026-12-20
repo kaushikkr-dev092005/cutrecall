@@ -1,4 +1,4 @@
-/** Forge implementations of the ports. All Jira and Teamwork Graph calls run as the current user. */
+/** Forge implementations of the ports. Jira and graph queries run as the user, except the app-owned clearance field. */
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject, type Kv } from './ports.ts';
@@ -86,49 +86,150 @@ export const forgeJira: JiraPort = {
   async assignable(projectKey, query) {
     return json(await api.asUser().requestJira(route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${query}&maxResults=10`), 'Find assignable users');
   },
+  async comments(key, max) {
+    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new Error('Invalid work item key');
+    const n = Math.max(1, Math.min(20, Math.floor(max)));
+    const j = await json<{ comments?: { id: string; created: string; author?: { displayName?: string }; body?: unknown }[] }>(
+      await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=${n}`),
+      `Read comments on ${key}`,
+    );
+    return (j.comments ?? []).map((c) => ({ id: c.id, created: c.created, author: c.author?.displayName ?? 'unknown', text: adfText(c.body) }));
+  },
+  async setReleaseClearance(updates) {
+    const fieldId = await clearanceFieldId();
+    const byValue = new Map<string, number[]>();
+    for (const u of updates) {
+      if (!/^\d+$/.test(u.issueId)) throw new Error(`Invalid work item id ${u.issueId}`);
+      byValue.set(u.value, [...(byValue.get(u.value) ?? []), Number(u.issueId)]);
+    }
+    if (!byValue.size) return { fieldId };
+    const res = await api.asApp().requestJira(route`/rest/api/3/app/field/value?generateChangelog=false`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updates: [...byValue].map(([value, issueIds]) => ({ customField: fieldId, issueIds, value })) }),
+    });
+    if (!res.ok) {
+      const err = new Error(`Update Release clearance failed with HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
+      (err as Error & { status?: number }).status = res.status;
+      throw err;
+    }
+    return { fieldId };
+  },
 };
 
-const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $kinds: [JiraWorkItemHierarchyKind!]) {
-  jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25) {
-    edges { node { __typename ... on JiraWorkItem { id key summary status { name } } } }
+/** Plain text of an Atlassian Document Format body (or a plain string). */
+export function adfText(body: unknown): string {
+  if (typeof body === 'string') return body;
+  const out: string[] = [];
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const node = n as { type?: string; text?: string; content?: unknown[]; attrs?: { text?: string } };
+    if (node.type === 'text' && typeof node.text === 'string') out.push(node.text);
+    else if (node.type === 'hardBreak') out.push('\n');
+    else if ((node.type === 'mention' || node.type === 'emoji') && node.attrs?.text) out.push(node.attrs.text);
+    for (const c of node.content ?? []) walk(c);
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'listItem') out.push('\n');
+  };
+  walk(body);
+  return out.join('').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+let cachedClearanceField: string | null = null;
+/** The site-specific ID of this app's "Release clearance" field (module key release-clearance). */
+async function clearanceFieldId(): Promise<string> {
+  if (cachedClearanceField) return cachedClearanceField;
+  const fields = await json<{ id: string; key?: string; name?: string; schema?: { custom?: string } }[]>(await api.asApp().requestJira(route`/rest/api/3/field`), 'List fields');
+  const f = fields.find((x) => /[/:]release-clearance$/.test(x.schema?.custom ?? '') || (x.key ?? '').endsWith('__release-clearance'));
+  if (!f) throw new Error('The Release clearance field is not on this site yet. Run forge install --upgrade, then retry.');
+  cachedClearanceField = f.id;
+  return f.id;
+}
+
+export const _resetFieldCache = () => {
+  cachedClearanceField = null;
+};
+
+const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $kinds: [JiraWorkItemHierarchyKind!], $after: String) {
+  jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25, after: $after) {
+    edges { node { __typename ... on JiraWorkItem { id key status { name statusCategory { key } } } } }
     pageInfo { hasNextPage endCursor }
   }
 }`;
+
+type GraphNode = { __typename?: string; id?: string; key?: string; status?: { name?: string; statusCategory?: { key?: string } } };
+type GraphPage = {
+  data?: { jiraWorkItemHierarchy?: {
+    edges?: ({ node?: GraphNode | null } | null)[];
+    pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+  } | null } | null;
+  errors?: unknown[];
+};
+
+async function hierarchyPage(id: string, kinds: readonly string[], after: string | null) {
+  let res: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestTeamworkGraph']>>;
+  try {
+    res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id, kinds, after }, 'cutrecall_relatedDeliveries');
+  } catch {
+    throw new GraphUnavailableError('Teamwork Graph did not answer');
+  }
+  if (!res.ok) throw new GraphUnavailableError(`Teamwork Graph returned HTTP ${res.status}${res.status === 403 ? ' (permission denied)' : ''}`, res.status);
+  let raw: GraphPage;
+  try {
+    raw = (await res.json()) as GraphPage;
+  } catch {
+    throw new GraphUnavailableError('Teamwork Graph returned invalid JSON');
+  }
+  const h = raw?.data?.jiraWorkItemHierarchy;
+  if (!h || !Array.isArray(h.edges)) {
+    const denied = /not permitted|forbidden/i.test(String((raw?.errors?.[0] as { message?: string })?.message));
+    throw new GraphUnavailableError(denied ? 'User is not permitted to query Teamwork Graph' : 'Teamwork Graph returned no hierarchy');
+  }
+  return { edges: h.edges, pageInfo: h.pageInfo, errors: Array.isArray(raw.errors) ? raw.errors : [] };
+}
 
 export const forgeGraph: GraphPort = {
   async echo() {
     const res = await api.asUser().requestTeamworkGraph(`query cutrecall_echo { echo(myString: "cutrecall") }`);
     const raw = await res.json();
-    return { ok: (raw as { data?: { echo?: string } })?.data?.echo === 'cutrecall', raw };
+    return { ok: res.ok && (raw as { data?: { echo?: string } })?.data?.echo === 'cutrecall', raw };
   },
   async hierarchy(ari, kinds) {
-    let res: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestTeamworkGraph']>>;
-    try {
-      res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id: ari, kinds }, 'cutrecall_relatedDeliveries');
-    } catch (e) {
-      throw new GraphUnavailableError(`Teamwork Graph did not answer: ${(e as Error).message}`);
+    const items = new Map<string, import('./ports.ts').GraphAnswer['items'][number]>();
+    const cursors = new Set<string>();
+    const errors: string[] = [];
+    let after: string | null = null;
+    let pages = 0;
+    // Bound the invocation. Never use a partial response as evidence that an issue disappeared.
+    for (;;) {
+      const page = await hierarchyPage(ari, kinds, after);
+      pages++;
+      if (page.errors.length) errors.push('Some graph fields could not be read.');
+      for (const edge of page.edges) {
+        const n = edge?.node;
+        if (n?.__typename !== 'JiraWorkItem' || !n.key || !n.id) {
+          errors.push('An item was hidden or unreadable.');
+          continue;
+        }
+        const item = {
+          ari: n.id, key: n.key,
+          ...(n.status?.name ? { status: n.status.name } : {}),
+          ...(n.status?.statusCategory?.key ? { statusCategory: n.status.statusCategory.key } : {}),
+        };
+        const earlier = items.get(n.key);
+        if (earlier && (earlier.ari !== item.ari || earlier.statusCategory !== item.statusCategory)) {
+          errors.push('A work item changed between pages.');
+        }
+        items.set(n.key, item);
+      }
+      if (page.pageInfo?.hasNextPage === false) break;
+      const cursor = page.pageInfo?.endCursor;
+      if (!page.pageInfo?.hasNextPage || !cursor || cursors.has(cursor) || pages >= 4) {
+        errors.push('Pagination was incomplete.');
+        break;
+      }
+      cursors.add(cursor);
+      after = cursor;
     }
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new GraphUnavailableError(`Teamwork Graph query failed with HTTP ${res.status}${res.status === 403 ? ' (permission denied)' : ''}: ${body.slice(0, 300)}`, res.status);
-    }
-    let raw: { data?: { jiraWorkItemHierarchy?: { edges?: { node?: { __typename?: string; id?: string; key?: string; summary?: string; status?: { name?: string } } }[]; pageInfo?: { hasNextPage?: boolean } } | null } | null; errors?: unknown[] };
-    try {
-      raw = (await res.json()) as typeof raw;
-    } catch (e) {
-      throw new GraphUnavailableError(`Teamwork Graph returned a response that is not JSON: ${(e as Error).message}`);
-    }
-    const errors = Array.isArray(raw?.errors) ? raw.errors : [];
-    const h = raw?.data?.jiraWorkItemHierarchy;
-    if (!h) {
-      const first = (errors[0] as { message?: string } | undefined)?.message;
-      throw new GraphUnavailableError(`Teamwork Graph returned no hierarchy${first ? `: ${first}` : ''}`);
-    }
-    const edges = h.edges ?? [];
-    const items = edges
-      .map((e) => e.node)
-      .filter((n): n is NonNullable<typeof n> => !!n && n.__typename === 'JiraWorkItem' && !!n.key && !!n.id)
-      .map((n) => ({ ari: n.id!, key: n.key!, ...(n.summary ? { summary: n.summary } : {}), ...(n.status?.name ? { status: n.status.name } : {}) }));
-    return { items, raw, errors, truncated: h.pageInfo?.hasNextPage === true };
+    return { items: [...items.values()], raw: { pages }, pages, errors: [...new Set(errors)], truncated: errors.length > 0 };
   },
 };

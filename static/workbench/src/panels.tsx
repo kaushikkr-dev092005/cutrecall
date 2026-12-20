@@ -1,5 +1,6 @@
 import { ArrowRight, Download, Eye, FileVideo, GitBranch } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { correctedTimelines, downloadCorrected } from './features.tsx';
 import {
   addDelivery,
   alignSequences,
@@ -14,7 +15,9 @@ import {
   inclusiveLabel,
   linkDelivery,
   localToInstant,
-  markLinkRemoved,
+  compareHandoff,
+  projectLinks,
+  type Handoff,
   nextRevision,
   parseInstant,
   pathSummary,
@@ -34,6 +37,8 @@ import {
   type RepairPlan,
 } from '@cutrecall/engine';
 import { backend, download, hashFile, type Integration } from './backend.ts';
+import { HandoffPanel } from './HandoffPanel.tsx';
+import type { GraphRun } from '../../../backend/service.ts';
 import type { SessionApi } from './state.ts';
 import { StatusLabel, when } from './views.tsx';
 
@@ -44,6 +49,25 @@ function Err({ msg }: { msg?: string }) {
 }
 
 /* ------------------------------------------------------------------ Repair */
+
+/** Download the repaired cut of each changed delivery as OpenTimelineIO, ready to open in an editor. */
+export function CorrectedOtioButton({ plan }: { plan: RepairPlan }) {
+  const [msg, setMsg] = useState('');
+  const files = correctedTimelines(plan);
+  if (!files.length) return null;
+  return (
+    <span className="row" data-testid="export-otio">
+      <span className="small muted">Corrected timelines:</span>
+      {files.map((f) => (
+        <button key={f.editKey} className="btn subtle" data-testid={`export-otio-${f.deliveryIds[0]}`} title={`Repaired ${f.labels.join(', ')} as OpenTimelineIO`} onClick={() => {
+          const r = downloadCorrected(plan, f.editKey);
+          setMsg(`${r.fileName} downloaded${r.warnings.length ? `; check: ${r.warnings.join('; ')}` : ''}`);
+        }}>{f.labels.join(' + ')} (.otio)</button>
+      ))}
+      {msg && <span className="small muted" data-testid="export-otio-result">{msg}</span>}
+    </span>
+  );
+}
 
 export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }: { s: S; a: CampaignAnalysis; onPreview: (on: boolean) => void; previewOn: boolean; plan: RepairPlan; opts: PlanOptions; setOpts: (o: PlanOptions) => void }) {
   const c = s.working!;
@@ -72,6 +96,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
         </div>
         <button className="btn primary" onClick={() => onPreview(!previewOn)} disabled={!plan.after} data-testid="preview-toggle"><Eye />{previewOn ? 'Hide preview' : 'Preview after repair'}</button>
         <button className="btn subtle" onClick={handoff} disabled={!plan.chosen.length}><Download />Download editor handoff</button>
+        <CorrectedOtioButton plan={plan} />
       </div>
       {a.counts['takedown-required'] > 0 && <div className="banner warn small">Published files need a separate takedown or replacement. A repair preview only changes the proposed edit.</div>}
       {!holds.length && !plan.requirements.length ? (
@@ -473,14 +498,14 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
 /* ------------------------------------------------------------------ Atlassian */
 
 interface CheckResult { at: string; checks: Record<string, { status: 'verified' | 'failed'; detail: string }> }
-interface GraphRun { at: string; query: string; ari: string; returnedKeys: string[]; delta: { joined: { item: { key: string }; deliveryId: string }[]; triage: { key: string; summary?: string }[]; removed: { key: string; deliveryId?: string }[] }; errors: unknown[]; truncated?: boolean }
 
-export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: (x: Record<string, Integration>) => void }) {
+export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations, inspect }: { inspect: (id: string) => void; s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: (x: Record<string, Integration>) => void }) {
   const c = s.working!;
   const local = backend.kind === 'local';
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [issueKey, setIssueKey] = useState(c.campaignIssueKey ?? '');
   const [graph, setGraph] = useState<GraphRun | null>(null);
+  const [manual, setManual] = useState<Handoff | null>(null);
   const [mapKey, setMapKey] = useState('');
   const [mapDel, setMapDel] = useState(c.pendingDeliveries?.[0]?.id ?? c.deliveries[0]?.id ?? '');
   const [projects, setProjects] = useState<{ key: string; name: string; issueTypes: { id: string; name: string; required: string[] }[] }[] | null>(null);
@@ -499,69 +524,82 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
     const r = await f();
     setBusy('');
     if (r.ok) then(r.data);
-    else setErr(`${label}: ${r.error}`);
+    else {
+      if (label === 'Recheck before preview') {
+        setGraph(null);
+        setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+      }
+      setErr(`${label}: ${r.error}`);
+    }
   };
   const ensureSaved = async () => {
     if (!s.dirty) return true;
     setErr('Save your changes first: Jira work is created from the saved revision, which the server re-checks.');
     return false;
   };
-  const applyGraph = (g: GraphRun) => {
-    let changed = false;
-    s.apply((x) => {
-      let y = x;
-      for (const j of g.delta.joined) {
-        const inCampaign = y.deliveries.find((d) => d.id === j.deliveryId);
-        if (!inCampaign || inCampaign.jira?.key !== j.item.key) {
-          y = linkDelivery(y, j.deliveryId, j.item.key, 'teamwork-graph');
-          changed = true;
-        }
+  const currentGraph = graph && issueKey === graph.campaignIssue && graph.revision === s.saved?.revision &&
+    graph.comparison.baselineDigest === s.saved.digest &&
+    [graph.comparison.baselineDigest, graph.comparison.projectedDigest].includes(a.campaignDigest) ? graph : null;
+  const shown = currentGraph?.comparison ?? (manual?.projectedDigest === a.campaignDigest ? manual : null);
+  const canApply = currentGraph && shown && !s.dirty && shown.projectedDigest !== a.campaignDigest;
+  const applyGraph = () => {
+    if (!currentGraph || !canApply || currentGraph.truncated) return;
+    if (busy) return;
+    void run('Recheck before preview', () => backend.call<{ digest: string }>('confirmGraphPreview', { reference: currentGraph.reference }), result => {
+      if (result.digest !== currentGraph.comparison.projectedDigest) {
+        setErr('The comparison changed. Read linked work again.');
+        return;
       }
-      for (const r of g.delta.removed) {
-        y = markLinkRemoved(y, r.key);
-        changed = true;
-      }
-      return y;
-    }, `Teamwork Graph result for ${issueKey}`);
-    return changed;
+      s.apply(x => projectLinks(x, currentGraph.delta, currentGraph.campaignIssue), `Preview linked work for ${issueKey}`);
+    });
+  };
+  const readGraph = async () => {
+    if (!s.saved || s.dirty) return;
+    setGraph(null);
+    setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+    await run('Teamwork Graph', () => backend.call<GraphRun>('refreshGraph', {
+      issueKey, campaignId: c.id, expectedRevision: s.saved!.revision, digest: s.saved!.digest,
+    }), g => {
+      setGraph(g);
+      const verified = !g.truncated && !!g.returnedKeys.length && g.comparison.mapped.length > 0 &&
+        g.comparison.mapped.every(d => !!d.category);
+      setIntegrations({ ...integrations, teamworkGraph: verified ? 'verified' : 'unverified' });
+    });
   };
   return (
     <div className="panel" data-testid="atlassian-panel">
       {local && (
         <div className="banner warn small" data-testid="local-banner">
           <div>
-            <strong>Local preview.</strong> Jira, Teamwork Graph and Rovo are disconnected here, and nothing below writes to Atlassian. To connect: install CutRecall on a Jira Cloud site (<span className="tc">forge deploy</span> then <span className="tc">forge install</span>), grant the scopes <span className="tc">read:jira-work, write:jira-work, read:jira-user, read:graph:issue:jira, storage:app</span>, and open Apps → CutRecall.
+            <strong>Local preview.</strong> Jira, Teamwork Graph and Rovo are disconnected here, and nothing below writes to Atlassian. To connect: install CutRecall on a Jira Cloud site (<span className="tc">forge deploy</span> then <span className="tc">forge install</span>), grant the scopes <span className="tc">read:jira-work, write:jira-work, read:jira-user, read:graph:issue:jira, read:graph:issue-status:jira, write:app-data:jira, storage:app</span>, and open Apps → CutRecall.
           </div>
         </div>
       )}
+      {shown && <HandoffPanel comparison={shown} graph={currentGraph ?? undefined} siteUrl={siteUrl}
+        apply={canApply ? applyGraph : undefined} inspect={shown.projectedDigest === a.campaignDigest ? inspect : undefined} />}
       <div className="grid2">
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Platform check</h3>
           <div className="row">
             {Object.entries(integrations).map(([k, v]) => <span key={k} className={`pill ${v}`} data-testid={`int-${k}`}>{k}: {v}</span>)}
           </div>
-          <button className="btn" disabled={local || !!busy} style={{ marginTop: 8 }} onClick={() => run('Platform check', () => backend.call<CheckResult>('platformCheck'), (d) => { setCheck(d); setIntegrations({ ...integrations, jira: d.checks['jira']?.status ?? 'failed', teamworkGraph: d.checks['teamworkGraph']?.status ?? 'failed', storage: d.checks['storage']?.status ?? 'failed' }); })}>
+          <button className="btn" disabled={local || !!busy} style={{ marginTop: 8 }} onClick={() => run('Platform check', () => backend.call<CheckResult>('platformCheck'), (d) => { setCheck(d); setIntegrations({ ...integrations, jira: d.checks['jira']?.status ?? 'failed', teamworkGraph: d.checks['teamworkGraph']?.status === 'failed' ? 'failed' : (integrations.teamworkGraph ?? 'unverified'), storage: d.checks['storage']?.status ?? 'failed' }); })}>
             Run live check
           </button>
           {check && <ul className="small">{Object.entries(check.checks).map(([k, v]) => <li key={k}><strong>{k}</strong> {v.status}: {v.detail}</li>)}</ul>}
 
-          <h3>Teamwork Graph: deliveries linked to the campaign</h3>
+          {!local && <p className="small muted">An echo tests connectivity only. Read a mapped work item to verify graph data. Review the agent’s answer in Rovo.</p>}
+          <h3>Check linked deliveries</h3>
           <div className="row">
-            <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} onChange={(e) => setIssueKey(e.target.value.toUpperCase())} />
-            <button className="btn primary" disabled={local || !issueKey || !!busy} onClick={() => run('Teamwork Graph', () => backend.call<GraphRun>('refreshGraph', { issueKey }), (g) => { setGraph(g); applyGraph(g); })} data-testid="graph-refresh">
+            <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} disabled={!!busy} onChange={(e) => { setIssueKey(e.target.value.toUpperCase()); setGraph(null); if (!local) setIntegrations({ ...integrations, teamworkGraph: 'unverified' }); }} />
+            <button className="btn primary" disabled={local || !issueKey || !!busy || !s.saved || s.dirty} onClick={readGraph} data-testid="graph-refresh">
               Read linked work
             </button>
           </div>
           <p className="small muted">Curated query <span className="tc">jiraWorkItemHierarchy(kinds: LINKED, CHILD)</span>, run as you. Results are permission-filtered: an empty result means “empty or not permitted”, never “no deliveries”.</p>
-          {graph && (
-            <div className="small" data-testid="graph-result">
-              <div>{graph.at} · {graph.query} · returned {graph.returnedKeys.join(', ') || 'nothing'}</div>
-              {graph.delta.joined.map((j) => <div key={j.item.key}>+ {j.item.key} → {j.deliveryId} joins the analysis</div>)}
-              {graph.delta.triage.map((t) => <div key={t.key}>? {t.key} {t.summary ?? ''}: linked but not mapped (triage)</div>)}
-              {graph.delta.removed.map((r) => <div key={r.key}>− {r.key}: link removed; {r.deliveryId ?? 'unmapped'} needs reconciliation</div>)}
-              {graph.truncated && <div data-testid="graph-truncated">The graph response was partial. No link was treated as removed in this run.</div>}
-            </div>
-          )}
+          {!local && s.dirty && <p className="small">Save or discard the preview before reading linked work again.</p>}
+          {!local && busy && <p className="small" role="status">{busy}…</p>}
+          {!local && <Err msg={err} />}
           <h3>Map a work item to a delivery</h3>
           <div className="row">
             <input type="text" aria-label="Work item key" placeholder="LIV-5" value={mapKey} onChange={(e) => setMapKey(e.target.value.toUpperCase())} />
@@ -574,15 +612,22 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               data-testid="manual-link"
               onClick={async () => {
                 setMapped('');
-                if (!local) await run('Save mapping', () => backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel }), () => setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`));
-                if (local) s.apply((x) => linkDelivery(x, mapDel, mapKey, 'manual'), `Manual link ${mapKey} → ${mapDel} (fallback, not Teamwork Graph)`);
+                if (!local) {
+                  setGraph(null);
+                  setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+                  await run('Save mapping', () => backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel }), () => setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`));
+                } else {
+                  const next = linkDelivery(c, mapDel, mapKey, 'manual');
+                  const check = compareHandoff(c, next, [{ item: { key: mapKey, ari: '' }, deliveryId: mapDel }]);
+                  if (s.apply(() => next, `Manual link ${mapKey} → ${mapDel} (local preview)`)) setManual(check);
+                }
               }}
             >
               {local ? 'Link manually (fallback)' : 'Save mapping'}
             </button>
           </div>
           {mapped && <div className="banner ok small" role="status">{mapped}</div>}
-          <p className="small muted">{local ? 'Manual links are labeled as manual. They are not Teamwork Graph results.' : 'A mapping takes effect when Teamwork Graph returns the work item as linked to the campaign.'}</p>
+          <p className="small muted">{local ? 'Manual links are labeled as manual. They are not Teamwork Graph results.' : 'A mapping binds the Jira item to this project. A pending delivery needs a graph read and a saved preview before the configured release gate can allow publication.'}</p>
         </div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Create Jira work</h3>
@@ -628,8 +673,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               </div>
             </>
           )}
-          {busy && <p className="small">{busy}…</p>}
-          <Err msg={err} />
+
           {result && (
             <div className="small" data-testid="jira-result">
               <table>

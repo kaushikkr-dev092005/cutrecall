@@ -95,6 +95,7 @@ export interface GraphItem {
   readonly key: string;
   readonly summary?: string;
   readonly status?: string;
+  readonly statusCategory?: string;
 }
 
 export interface GraphDelta {

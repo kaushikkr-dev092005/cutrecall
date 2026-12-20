@@ -9,7 +9,7 @@ CutRecall is an Atlassian Forge app for Jira that answers four questions when a 
 
 Category: **Apps for Specialized Industries** (film, sports broadcasting, post-production). Codegeist 2026.
 
-> The redesigned workbench runs locally. An earlier build is installed on a Jira development site. Live Jira, Teamwork Graph and Rovo workflows remain unverified. See [build status](BUILD_STATUS.md).
+> **Can a Done ticket still have a hold?** [Try the Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). In the racing sample the original fix misses all 12 embargoed frames in the newly linked teaser. The comparison shows the old and revised plans side by side. This build has local and simulated integration coverage. [Live verification is pending](BUILD_STATUS.md).
 
 ## Quick start (local preview, no Atlassian account)
 
@@ -32,13 +32,7 @@ After the build, run `python tools/package-demo.py`. Extract `dist/CutRecall-loc
 
 ## Install in Jira
 
-```sh
-npx forge login                     # Atlassian API token
-npx forge register                  # only for an independent copy with its own app ID
-npm run build                       # bundles backend/ into src/index.js and builds the Custom UI
-npx forge deploy -e development
-npx forge install -e development --site <site>.atlassian.net --product jira
-```
+The [installation and test guide](docs/LIVE_HANDOFF.md) covers a new installation, an upgrade, admin permissions for the graph, Rovo and the optional workflow validator. This app is already registered. Contributors deploying an independent copy need their own Forge app ID.
 
 Open **Apps → CutRecall**. The issue panel appears in a work item's ••• menu as **CutRecall**. The Rovo agent **CutRecall coordinator** appears in Rovo chat when Rovo is enabled on the site.
 
@@ -51,8 +45,10 @@ Open **Apps → CutRecall**. The issue panel appears in a work item's ••• 
 | `write:jira-work` | Create the confirmed recall, repair, export and review work items and their links |
 | `read:jira-user` | Resolve assignable users for proposed owners |
 | `read:graph:issue:jira` | Teamwork Graph curated query `jiraWorkItemHierarchy` for work items linked to the campaign |
+| `read:graph:issue-status:jira` | Read status and status category for visible Jira work items |
+| `write:app-data:jira` | Update the app-owned Release clearance field |
 
-All Jira and Teamwork Graph calls run as the signed-in user (`asUser`), so results respect that user's permissions.
+Jira work item reads, confirmed work creation and Teamwork Graph queries run as the signed-in user. The app discovers and writes its own custom field as the app.
 
 ## What is in the box
 
@@ -80,6 +76,7 @@ npm run benchmark          # writes docs/measurements/benchmark.json
 npm run validate:manifest  # manifest against the @forge/manifest JSON schema (offline)
 npm run verify:media       # re-decode sample media with FFmpeg and compare frame hashes (optional)
 npm run verify:kit         # the kit's own Python checker
+npm run verify:otio-export # check 12 exported files with Python and OpenTimelineIO
 npx forge lint             # needs forge login
 ```
 
@@ -96,10 +93,10 @@ npx forge lint             # needs forge login
 ## Limitations
 
 - Pixel-level verification needs a locally generated media report (FFmpeg on the operator's machine). Inside Forge, a render is verified by hash binding to its manifest, labeled as such.
-- Perceptual search survives lossy re-encoding but not a 10% crop in the measured test set. It supports review; a negative search does not prove absence.
+- Perceptual search found the tested centered crops but missed a vertical cut shifted 20% off center. Treat matches as leads and require evidence for clearance.
 - The live Jira, Teamwork Graph and Rovo paths are implemented against current documentation and contract-tested with fakes, but have not run on a real site yet.
 - Confluence policy evidence is not implemented. Policies are structured records with a source reference.
-- Holds are advisory. CutRecall never publishes, deletes, mutes or takes down content.
+- The optional Jira validator blocks configured transitions for mapped deliveries. CutRecall never publishes, deletes, mutes or takes down content.
 
 ## Docs
 

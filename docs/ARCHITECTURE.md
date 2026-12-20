@@ -9,7 +9,7 @@ Jira global page / issue panel (Custom UI, React)
    ▼
 Forge functions (backend/, bundled to src/index.js)
    ├─ service.ts   storage, concurrency, Jira coordination, graph reconciliation, evidence
-   ├─ rovo.ts      four read-only Rovo actions
+   ├─ rovo.ts      five GET actions and one draft CREATE action
    └─ forge.ts     ports: KVS, Jira REST (asUser), Teamwork Graph (asUser)
    ▼
 packages/engine (pure TypeScript, no platform APIs)
@@ -75,7 +75,7 @@ Objective: `Σ edit cost + w_export · |∪ re-exports| + w_review · |∪ revie
 |---|---|
 | Imported OTIO | Size, depth and item limits; schema checks with field paths; exact rate parsing; referenced paths are never fetched; unresolved media is Review required |
 | Campaign saved from the browser | Schema and ID validation, full analysis must succeed, optimistic revision check |
-| Rovo inputs | Treated as untrusted hints; actions are GET-only and read the saved revision; account comes from context |
+| Rovo inputs | Treat values as untrusted hints. GET actions read evidence. CREATE stores drafts. Identity comes from the invocation or a user-scoped Jira read. |
 | Jira writes | Only after an explicit confirmation of a server dry run whose `incidentRevision` must match; project and issue type re-read from the site; required fields checked |
 | Local media | Hashed in the browser or by the local helper; never uploaded |
 
@@ -90,7 +90,8 @@ Objective: `Σ edit cost + w_export · |∪ re-exports| + w_review · |∪ revie
 | `ledger:{key}` / `ledger:{key}:lock` | idempotency ledger entry and its write lock |
 | `issue:{key}`, `link:{a}:{b}` | created work items and links |
 | `audit:{id}:{seq}` | hash-chained audit events |
-| `mappings:{id}`, `graph:{id}:{issue}:keys`, `graphrun:{id}:latest` | work-item mappings and the last Teamwork Graph result |
+| `mappings:{id}`, `mapped-campaign:{key}` | delivery mappings and project lookup for release checks |
+| `graph:{id}:{issue}:{viewer}`, `graphrun:{id}:{viewer}`, `handoff:{viewer}` | per-viewer history, short evidence record and latest comparison reference |
 
 Large video never enters Forge storage. Viewing proxies are JPEG sprites in the Custom UI bundle, labeled as proxies and never compared with original hashes.
 
@@ -105,10 +106,16 @@ Each proposed item has an idempotency key `sha256(installation, campaign, incide
 
 Links are written once per pair. Contract tests cover double commits, concurrent commits, a timeout after a successful create with a lagging search index, a real failure followed by retry, a stale dry run, and a denied project.
 
-## Teamwork Graph
+## Teamwork Graph and Rovo
 
-`api.asUser().requestTeamworkGraph` runs the curated field `jiraWorkItemHierarchy(id: <work item ARI>, kinds: [LINKED, CHILD], first: 25)` with scope `read:graph:issue:jira`. The ARI is `ari:cloud:jira:{cloudId}:issue/{issueId}`. The result is reconciled with the campaign: mapped items join the analysis, unmapped ones go to triage, and links that disappear mark the delivery for reconciliation. Results are permission-filtered, and a missing scope returns empty results without an error, so the UI says "empty or not permitted". Every run is stored with time, query, ARI, account and returned keys for evidence. The editorial graph (timelines, renders) is CutRecall's own and is drawn with dashed edges; Atlassian work items are drawn in blue.
+The workbench reads the root issue as the current user, then calls `api.asUser().requestTeamworkGraph` with `jiraWorkItemHierarchy`, the root issue ARI and kinds LINKED and CHILD. It requests the issue ID, key, status and status category using the issue and issue-status scopes. It follows up to four pages of 25 nodes. A failed read leaves prior state alone. Partial reads cannot imply a removal or be applied. A missing visible link to a saved delivery requires reconciliation.
+
+`compareHandoff` runs the original plan against the expanded set of deliveries and solves again using saved weights and fixed launch times. Each mapped Jira status is compared to the engine result. The graph supplies related Jira work, while CutRecall traces the frames. The browser offers a preview after a server-side recheck and requires a separate save.
+
+The reference in the Rovo prompt points to the viewer's most recent workbench check. The GET action uses the saved campaign ID, revision, digest and site context and reads Jira and Teamwork Graph again. The reference expires after 15 minutes. A changed read is reported and invalidates preview. The four other GET actions use the saved campaign. CREATE stores an embargo draft for human review.
+
+The workflow validator loads saved data for the mapped issue. For older mappings without a reverse lookup, save the mapping again to bind the project. The Jira custom field is a best-effort display of saved state. The validator evaluates the saved project directly.
 
 ## Privacy
 
-No secrets in the bundle or fixtures. No media leaves the device. Tenant data lives in Forge storage scoped to the installation. Jira and graph reads run as the user. Rovo actions return only data from the saved campaign.
+No secrets in the bundle or fixtures. No media leaves the device. Tenant data lives in Forge storage scoped to the installation. Jira work items and graph reads run as the user. Field discovery and field updates run as the app. Stored campaigns and confirmed mappings are shared within the installation. Use a test installation and synthetic data. Chat rechecks omit raw Jira issue text and hidden item keys.
