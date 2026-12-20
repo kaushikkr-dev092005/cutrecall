@@ -125,3 +125,40 @@ describe('Jira and Rovo handoff (fake platform, real engine)', () => {
     await expect(svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id, digest: 'wrong' })).rejects.toMatchObject({ code: 'conflict' });
   });
 });
+
+describe('Same teaser from refusal to picture approval', () => {
+  it('requires replacement pixels and approval without clearing the other holds', async () => {
+    const { analyzeCampaign, approve, attachRender, setDeliveryEdit } = await import('../../packages/engine/src/index.ts');
+    const { deps, c, run } = await setup();
+    const linked = projectLinks(c, run.delta, 'LIV-1');
+    const save = async (campaign: typeof c, revision: number) => {
+      await svc.saveReviewedCampaign(deps, ctx(), campaign, revision, 'review',
+        revision === 1 ? { reference: run.reference, decisionDigest: run.decisionDigest } : undefined);
+      return svc.gateCheck(deps, ctx(), teaser.key);
+    };
+    expect((await save(linked, 1)).allow).toBe(false);
+    const stale = setDeliveryEdit(linked, 'teaser', { id: 'teaser', revision: 2 });
+    expect((await save(stale, 2)).lines[0]?.clearance).toBe('Stale export');
+    expect(() => approve(stale, 'teaser', { name: 'Reviewer' }, 'picture', ctx().now())).toThrow(/Stale export/);
+    const movie = c.manifests.find(x => x.fileName === 'teaser-v2.mp4')!;
+    const fixed = attachRender(stale, 'teaser', movie.sha256, movie.fileName!, 'editor', ctx().now());
+    expect((await save(fixed, 3)).lines[0]?.clearance).toBe('Awaiting approval');
+    const approved = approve(fixed, 'teaser', { name: 'Reviewer' }, 'picture', ctx().now());
+    expect((await save(approved, 4)).allow).toBe(true);
+    expect(analyzeCampaign(approved).counts.hold).toBe(2);
+    expect((await svc.gateCheck(deps, ctx(), 'LIV-9')).allow).toBe(true);
+  });
+});
+
+it('withholds a previously visible work item when access is revoked', async () => {
+  const { deps, c, saved } = await setup();
+  deps.graph.items = [];
+  const readIssue = deps.jira.issue.bind(deps.jira);
+  deps.jira.issue = key => key === teaser.key ? Promise.resolve(null) : readIssue(key);
+  const result = await svc.refreshGraph(deps, ctx(), 'LIV-1', { campaignId: c.id, ...saved });
+  expect(JSON.stringify(result)).not.toContain('LIV-5');
+  expect(result.truncated).toBe(true);
+  deps.jira.issue = readIssue;
+  const visible = await svc.refreshGraph(deps, ctx(), 'LIV-1', { campaignId: c.id, ...saved });
+  expect(visible.delta.removed).toEqual([{ key: teaser.key, deliveryId: 'teaser' }]);
+});

@@ -36,6 +36,8 @@ import {
 } from '../packages/engine/src/index.ts';
 import { ConflictError, UserError, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
 
+import { visibleSource, visibleIssue, requireSources } from './access.ts';
+
 const MAX_CHUNK = 180_000;
 
 interface Head {
@@ -123,7 +125,8 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
     if ((published?.revision ?? 0) < revision) await d.kv.delete(`campaign:${c.id}:r${revision}:lock`);
     throw error;
   }
-  await d.kv.set('campaign:current', c.id);
+  await d.kv.set('campaign:current', c.id); // legacy validator lookup only
+  await d.kv.set(selection(ctx), c.id);
   await audit(d, ctx, c.id, action, `revision ${revision}`, head?.digest ?? '', digest);
   return { revision, digest };
 }
@@ -131,6 +134,49 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
 export async function currentCampaign(d: Deps) {
   const id = await d.kv.get<string>('campaign:current');
   return id ? loadCampaign(d, id) : null;
+}
+
+export interface SavedTarget {
+  campaignId: string;
+  expectedRevision: number;
+  digest?: string;
+}
+
+const selection = (ctx: Ctx) => `selection:${digestOf(ctx.accountId)}`;
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(id);
+
+async function authorized(d: Deps, ctx: Ctx, id: string) {
+  if (!ctx.accountId || !validId(id)) throw new UserError('Select a valid campaign in CutRecall.');
+  const s = await loadCampaign(d, id);
+  if (s) {
+    // Until a real campaign is bound to a Jira root, only its creator can open it.
+    if (!s.campaign.synthetic && !s.campaign.campaignIssueKey) {
+      const head = await d.kv.get<Head>(`campaign:${id}:head`);
+      if (head?.savedBy !== ctx.accountId) throw new UserError('Campaign unavailable.');
+    }
+    await requireSources(d.jira, s.campaign);
+  }
+  return s;
+}
+
+export async function openCampaign(d: Deps, ctx: Ctx, openId?: string) {
+  const id = openId ?? await d.kv.get<string>(selection(ctx));
+  if (!id) return null;
+  const s = await authorized(d, ctx, id);
+  if (s && openId) await d.kv.set(selection(ctx), id);
+  return s;
+}
+
+export async function requireCampaign(d: Deps, ctx: Ctx, target: SavedTarget) {
+  if (!validId(target?.campaignId) || !Number.isSafeInteger(target.expectedRevision)) {
+    throw new UserError('Supply the campaign ID and saved revision shown in CutRecall.');
+  }
+  const s = await authorized(d, ctx, target.campaignId);
+  if (!s) throw new UserError('Campaign unavailable.');
+  if (s.revision !== target.expectedRevision || (target.digest !== undefined && target.digest !== s.digest)) {
+    throw new ConflictError('The saved campaign revision changed. Reload and review the current revision.');
+  }
+  return s;
 }
 
 async function audit(d: Deps, ctx: Ctx, campaignId: string, action: string, subject: string, priorDigest: string, newDigest: string): Promise<AuditEvent> {
@@ -153,17 +199,14 @@ export async function auditTrail(d: Deps, campaignId: string, limit = 200): Prom
 }
 
 /** Server-side dry run. Recomputes from the stored revision; never trusts a client-supplied analysis. */
-export async function previewIncident(d: Deps, ctx: Ctx, expectedRevision: number, opts: PlanOptions = {}): Promise<{ proposal: IncidentProposal; campaignId: string; campaignDigest: string; revision: number; plan: { cost: number; status: string; chosen: string[] } }> {
-  const s = await currentCampaign(d);
-  if (!s) throw new UserError('No campaign saved yet. Load the sample or import timelines first.');
-  if (s.revision !== expectedRevision) throw new ConflictError(`Campaign is now revision ${s.revision}; you are viewing ${expectedRevision}. Reload before creating work.`);
+export async function previewIncident(d: Deps, ctx: Ctx, target: SavedTarget, opts: PlanOptions = {}): Promise<{ proposal: IncidentProposal; campaignId: string; campaignDigest: string; revision: number; plan: { cost: number; status: string; chosen: string[] } }> {
+  const s = await requireCampaign(d, ctx, target);
   const a = analyzeCampaign(s.campaign);
   const plan = planRepairs(s.campaign, opts, a);
   return { proposal: proposeIncident(s.campaign, a, plan, ctx.installation), campaignId: s.campaign.id, campaignDigest: s.digest, revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
 }
 
-export interface CommitInput {
-  readonly expectedRevision: number;
+export interface CommitInput extends SavedTarget {
   readonly incidentRevision: string;
   readonly projectKey: string;
   readonly issueTypeId: string;
@@ -185,15 +228,35 @@ export interface CommitResult {
 export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts: { searchRetries?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<CommitResult> {
   if (!d.jira) throw new UserError('Jira is not connected in this environment.');
   const jira = d.jira;
-  const { proposal, campaignId, campaignDigest } = await previewIncident(d, ctx, input.expectedRevision, input.planOptions);
+  const { proposal, campaignId, campaignDigest } = await previewIncident(d, ctx, input, input.planOptions);
   if (proposal.incidentRevision !== input.incidentRevision) throw new ConflictError('The proposed work changed since you reviewed it. Review the new dry run before confirming.');
   const projects = await jira.projects();
   const project = projects.find((p) => p.key === input.projectKey);
   if (!project) throw new UserError(`Project ${input.projectKey} is not accessible to you.`);
   const type = project.issueTypes.find((t) => t.id === input.issueTypeId);
   if (!type) throw new UserError(`Issue type ${input.issueTypeId} is not available in ${input.projectKey}.`);
-  const unsupported = type.required.filter((f) => !['summary', 'project', 'issuetype', 'reporter', 'description', 'parent'].includes(f));
+  const unsupported = type.required.filter((f) => !['summary', 'project', 'issuetype', 'reporter', 'description'].includes(f));
   if (unsupported.length) throw new UserError(`Issue type ${type.name} requires fields CutRecall does not fill: ${unsupported.join(', ')}. Choose another type.`);
+  const assignments = new Map<string, string>();
+  for (const { assignee } of proposal.issues) {
+    if (!assignee || assignments.has(assignee.name)) continue;
+    const account = input.assignees?.[assignee.name] ?? assignee.accountId;
+    if (!account) continue;
+    if (!type.fields.includes('assignee') || !(await jira.assignable(project.key, assignee.name)).some(x => x.accountId === account)) {
+      throw new UserError('A selected user is no longer assignable. Review the project and owners before confirming.');
+    }
+    assignments.set(assignee.name, account);
+  }
+  // A restricted item must not leak through a skipped ledger entry or a retry link.
+  for (const issue of proposal.issues) {
+    const existing = await d.kv.get<LedgerEntry>(`ledger:${issue.idempotencyKey}`);
+    if (existing?.remoteKey && !await visibleIssue(jira, existing.remoteKey)) throw new UserError('Previously created work is no longer visible. Check Jira permissions.');
+  }
+  await requireCampaign(d, ctx, input);
+  const destinationKey = `destination:${campaignId}:${proposal.incidentRevision}`;
+  const destination = digestOf([input.projectKey, input.issueTypeId]);
+  if (proposal.issues.length && !await d.kv.setIfAbsent(destinationKey, destination) &&
+      await d.kv.get(destinationKey) !== destination) throw new ConflictError('This recall was started with a different project or work type. Review the original destination.');
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const results: CommitResult['results'][number][] = [];
   const keyByIssue = new Map<string, string>();
@@ -226,7 +289,7 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
       }
       const decision = decideWrite(latest, matches);
       if (decision.kind === 'manual') {
-        results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: `${decision.why}: ${decision.candidates.join(', ')}` });
+        results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: decision.candidates.length ? `${decision.why}: ${decision.candidates.join(', ')}` : decision.why });
         continue;
       }
       if (decision.kind === 'adopt' || decision.kind === 'skip') {
@@ -243,9 +306,15 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
         description: adf(issue.description),
       };
       if (type.fields.includes('labels')) fields['labels'] = ['cutrecall', issue.token];
-      const accountId = issue.assignee ? input.assignees?.[issue.assignee.name] ?? issue.assignee.accountId : undefined;
-      if (accountId && type.fields.includes('assignee')) fields['assignee'] = { accountId };
-      const created = await jira.create(fields);
+      const accountId = issue.assignee ? assignments.get(issue.assignee.name) : undefined;
+      if (type.fields.includes('assignee')) fields['assignee'] = accountId ? { accountId } : null;
+      const created = await jira.create(fields).catch(async (error: unknown) => {
+        const status = (error as { status?: number })?.status;
+        if (status && [400, 401, 403, 404, 422].includes(status)) {
+          await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'failed', at: ctx.now(), attempts: (latest?.attempts ?? 0) + 1 } satisfies LedgerEntry);
+        }
+        throw error;
+      });
       await d.kv.set(ledgerKey, { key: issue.idempotencyKey, state: 'created', remoteKey: created.key, at: ctx.now(), attempts: (entry?.attempts ?? 0) + 1 } satisfies LedgerEntry);
       results.push({ role: issue.role, summary: issue.summary, outcome: 'created', key: created.key, detail: accountId ? 'assigned' : issue.assignee ? `${issue.assignee.name} not mapped to a Jira account; left unassigned` : 'unassigned' });
       keyByIssue.set(issue.idempotencyKey, created.key);
@@ -272,13 +341,16 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
           continue;
         }
         const lk = `link:${from}:${to}`;
-        if (await d.kv.get(lk)) continue;
+        if (!await d.kv.setIfAbsent(lk + ':lock', ctx.correlationId)) continue;
         try {
+          if (await d.kv.get(lk)) continue;
           await jira.link(rel.name, from, to);
           await d.kv.set(lk, { at: ctx.now() });
           links.push({ from, to, outcome: 'linked', detail: rel.name });
         } catch (e) {
           links.push({ from, to, outcome: 'failed', detail: (e as Error).message });
+        } finally {
+          await d.kv.delete(lk + ':lock');
         }
       }
     }
@@ -332,12 +404,13 @@ async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarge
   if (!d.graph || !d.jira || !ctx.accountId || !ctx.cloudId) throw new UserError('Connect Jira and Teamwork Graph as a signed-in user.');
   if (!KEY.test(root)) throw new UserError('Enter the Jira key of the campaign.');
   if (target && !/^[A-Za-z0-9_.-]{1,64}$/.test(target.campaignId)) throw new UserError('Invalid campaign ID.');
-  const s = target ? await loadCampaign(d, target.campaignId) : await currentCampaign(d);
+  const s = target ? await authorized(d, ctx, target.campaignId) : await currentCampaign(d);
   if (!s) throw new UserError('No campaign saved yet.');
   if (target && (s.revision !== target.revision || s.digest !== target.digest)) throw new ConflictError('The saved revision changed. Refresh the campaign before comparing linked work.');
   if (s.campaign.campaignIssueKey && s.campaign.campaignIssueKey !== root) throw new UserError('Use the campaign work item saved with this project.');
   const issue = await d.jira.issue(root);
   if (!issue || issue.key !== root) throw new UserError('This campaign item is no longer visible under that key. Check Jira and try again.');
+  if (!/^\d+$/.test(issue.id)) throw new UserError('No numeric campaign issue ID returned by Jira.');
   const ari = `ari:cloud:jira:${ctx.cloudId}:issue/${issue.id}`;
   const baselineKey = `graph:${s.campaign.id}:${root}:${viewerKey(ctx.accountId)}`;
   const [res, prev, mappings] = await Promise.all([
@@ -349,7 +422,11 @@ async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarge
   const tracked = s.campaign.deliveries.flatMap(x => x.jira?.source === 'teamwork-graph' ? [x.jira.key] : []);
   const previous = [...new Set([...(prev ?? []), ...tracked])];
   const full = reconcileGraph(s.campaign, previous, res.items, mappings ?? []);
-  const partial = res.truncated || res.errors.length > 0;
+  // Missing keys come from history. A past read is insufficient authority to show them now.
+  let partial = res.truncated || res.errors.length > 0;
+  if (!partial) for (const { key } of full.removed) {
+    if (!await visibleIssue(d.jira, key)) { partial = true; break; }
+  }
   const delta = partial ? { ...full, removed: [] } : full;
   const seen = new Set<string>();
   for (const j of delta.joined) {
@@ -379,7 +456,7 @@ async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarge
   // Keep unresolved mapped links in view across retries until the relationship returns.
   const retained = partial ? previous : delta.removed.filter(x => x.deliveryId).map(x => x.key);
   const baseline = [...new Set([...retained, ...returnedKeys])];
-  return { run, ref, baselineKey, baseline };
+  return { run, ref, baselineKey, baseline, projection };
 }
 
 export async function refreshGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarget): Promise<GraphRun> {
@@ -403,18 +480,88 @@ export async function recheckGraph(d: Deps, ctx: Ctx, input: string) {
   const age = Date.parse(ctx.now()) - Date.parse(ref.at);
   if (!Number.isFinite(age) || age < 0 || age > 15 * 60_000) throw new UserError('Check expired. Read linked work again in CutRecall.');
   // The site ID is taken from the signed-in workbench context, never from an agent argument.
-  const { run } = await inspectGraph(d, { ...ctx, cloudId: ref.cloudId }, ref.root, ref);
-  return { run, changed: run.decisionDigest !== ref.decisionDigest, checkedAt: ref.at };
+  const { run, projection } = await inspectGraph(d, { ...ctx, cloudId: ref.cloudId }, ref.root, ref);
+  const latest = await d.kv.get<Reference>(lastCheckKey(ctx.accountId));
+  const elapsed = Date.parse(run.at) - Date.parse(ref.at);
+  if (latest?.reference !== reference || !Number.isFinite(elapsed) || elapsed < 0 || elapsed > 15 * 60_000) {
+    throw new ConflictError('Check expired or replaced. Read linked work again.');
+  }
+  return { run, projection, changed: run.decisionDigest !== ref.decisionDigest, checkedAt: ref.at };
 }
 
-export async function setMapping(d: Deps, campaignId: string, link: WorkLink): Promise<WorkLink[]> {
+export interface GraphReview {
+  readonly reference: string;
+  readonly decisionDigest: string;
+}
+
+// Compare associations independently of the client action label or declared link source.
+function bindings(c?: Campaign) {
+  return digestOf({
+    root: c?.campaignIssueKey ?? null,
+    linked: (c?.deliveries ?? []).filter(x => x.jira).map(x => [x.id, x.jira]).sort(),
+    pending: (c?.pendingDeliveries ?? []).filter(x => x.jira).map(x => [x.id, x.jira]).sort(),
+  });
+}
+
+/** The only workbench save path. A graph preview is a separate, server-rebuilt revision. */
+export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, expected: number | null, action: string, review?: GraphReview) {
+  const proposed = validateCampaign(input);
+  const prior = await authorized(d, ctx, proposed.id);
+  const promoted = prior?.campaign.pendingDeliveries?.some(p => proposed.deliveries.some(x => x.id === p.id));
+  const retry = 'Read linked work again, preview the result and review the changes before saving.';
+  if (!review) {
+    if (promoted || bindings(prior?.campaign) !== bindings(proposed)) throw new ConflictError(retry);
+    await requireSources(d.jira, proposed);
+    return saveCampaign(d, ctx, proposed, expected, action);
+  }
+  if (!prior || prior.revision !== expected || typeof review.reference !== 'string') throw new ConflictError(retry);
+  const { run, changed, projection } = await recheckGraph(d, ctx, review.reference).catch(() => {
+    throw new ConflictError('Could not verify the current Jira links. ' + retry);
+  });
+  if (changed || run.truncated || review.decisionDigest !== run.decisionDigest ||
+      run.revision !== expected || projection.id !== proposed.id || run.comparison.baselineDigest !== prior.digest ||
+      run.comparison.projectedDigest !== digestCampaign(proposed) || digestCampaign(projection) === prior.digest) {
+    throw new ConflictError('Linked work changed or the preview is incomplete. ' + retry);
+  }
+  await requireSources(d.jira, projection);
+  const saved = await saveCampaign(d, ctx, projection, expected, `graph.confirmed · read ${run.at}`);
+  return { ...saved, graphReadAt: run.at };
+}
+
+export async function reviewMapping(d: Deps, ctx: Ctx, p: SavedTarget & { issueKey: string; deliveryId: string }) {
+  const s = await requireCampaign(d, ctx, p);
+  if (!await visibleIssue(d.jira, p.issueKey)) throw new UserError('Enter a visible delivery work item key.');
+  const rows = [...s.campaign.deliveries, ...(s.campaign.pendingDeliveries ?? [])];
+  if (!rows.some(x => x.id === p.deliveryId)) throw new UserError('Choose a saved delivery.');
+  const list = await d.kv.get<WorkLink[]>(`mappings:${p.campaignId}`) ?? [];
+  return { previous: list.find(x => x.issueKey === p.issueKey)?.deliveryId ?? null, next: p.deliveryId };
+}
+
+export async function setMapping(d: Deps, campaignId: string, link: WorkLink, previous?: string | null): Promise<WorkLink[]> {
+  if (!validId(campaignId)) throw new UserError('Invalid project ID.');
+  const lock = `mappings:${campaignId}:lock`;
+  if (!await d.kv.setIfAbsent(lock, true)) throw new ConflictError('Another mapping is being saved. Review it again.');
+  try { return await writeMapping(d, campaignId, link, previous); }
+  finally { await d.kv.delete(lock); }
+}
+
+async function writeMapping(d: Deps, campaignId: string, link: WorkLink, previous?: string | null) {
   if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(link.issueKey)) throw new UserError('Issue key must look like PROJ-123');
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(campaignId)) throw new UserError('Invalid project ID.');
   const saved = await loadCampaign(d, campaignId);
   if (!saved || ![...saved.campaign.deliveries, ...(saved.campaign.pendingDeliveries ?? [])].some(x => x.id === link.deliveryId)) {
     throw new UserError('Map a delivery from the saved campaign.');
   }
-  const list = ((await d.kv.get<WorkLink[]>(`mappings:${campaignId}`)) ?? []).filter((m) => m.issueKey !== link.issueKey);
+  const existing = await d.kv.get<WorkLink[]>(`mappings:${campaignId}`) ?? [];
+  const old = existing.find(m => m.issueKey === link.issueKey)?.deliveryId ?? null;
+  if (previous !== undefined ? old !== previous : old && old !== link.deliveryId) {
+    throw new ConflictError('Review the existing mapping before correcting it.');
+  }
+  if (saved.campaign.deliveries.some(x => x.jira &&
+    ((x.jira.key === link.issueKey && x.id !== link.deliveryId) || (x.id === link.deliveryId && x.jira.key !== link.issueKey)))) {
+    throw new UserError('This delivery has a saved Jira link. Reconcile that link before remapping.');
+  }
+  const list = existing.filter(m => m.issueKey !== link.issueKey);
   if (list.some(m => m.deliveryId === link.deliveryId)) throw new UserError('That delivery already has a mapping. Use one work item per delivery.');
   // The workflow validator runs without the user's open browser tab. Bind it to this project.
   const binding = 'mapped-campaign:' + link.issueKey;
@@ -426,14 +573,42 @@ export async function setMapping(d: Deps, campaignId: string, link: WorkLink): P
   return list;
 }
 
-export async function evidence(d: Deps, ctx: Ctx, integrations: Record<string, 'verified' | 'unverified' | 'disconnected' | 'failed'>) {
-  const s = await currentCampaign(d);
-  if (!s) throw new UserError('No campaign saved yet.');
+export async function visibleAudit(d: Deps, ctx: Ctx, target: SavedTarget) {
+  const s = await requireCampaign(d, ctx, target);
+  const trail = await auditTrail(d, s.campaign.id);
+  const keys = new Set(trail.flatMap(e => (e.action + ' ' + e.subject).match(/\b[A-Z][A-Z0-9_]+-\d+\b/g) ?? []));
+  // Never edit a hash-chained event to redact it. Withhold the whole chain instead.
+  for (const key of keys) if (!await visibleIssue(d.jira, key)) return [];
+  return trail;
+}
+
+export async function evidence(d: Deps, ctx: Ctx, target: SavedTarget, options: PlanOptions = {}, simulation?: unknown) {
+  const s = await requireCampaign(d, ctx, target);
+  if (simulation !== undefined) {
+    const c = validateCampaign(simulation);
+    if (c.id !== s.campaign.id) throw new UserError('Campaign mismatch.');
+    await requireSources(d.jira, c);
+    const analysis = analyzeCampaign(c);
+    return buildEvidence(c, analysis, planRepairs(c, options, analysis), {
+      generatedAt: ctx.now(), simulation: true, savedRevision: s.revision,
+      integrations: { jira: 'unverified', teamworkGraph: 'unverified', rovo: 'unverified' },
+    });
+  }
   const a = analyzeCampaign(s.campaign);
-  const plan = planRepairs(s.campaign, {}, a);
+  const plan = planRepairs(s.campaign, options, a);
   const last = await d.kv.get<Pick<GraphRun, 'at' | 'query' | 'source' | 'delta' | 'revision' | 'truncated'> & { digest: string }>(lastRunKey(s.campaign.id, ctx.accountId));
   const run = last && last.revision === s.revision && last.digest === s.digest && !last.truncated ? last : null;
-  return buildEvidence(s.campaign, a, plan, { generatedAt: ctx.now(), audit: await auditTrail(d, s.campaign.id), integrations, ...(run ? { graph: { at: run.at, query: run.query, delta: run.delta, source: run.source } } : {}) });
+  let include = !!run;
+  if (run) for (const row of [...run.delta.linked, ...run.delta.removed]) {
+    if (!await visibleIssue(d.jira, row.key)) { include = false; break; }
+  }
+  const audit = await visibleAudit(d, ctx, target);
+  return buildEvidence(s.campaign, a, plan, {
+    generatedAt: ctx.now(), savedRevision: s.revision, ...(audit.length ? { audit } : {}),
+    integrations: { storage: 'verified', jira: 'unverified', rovo: 'unverified',
+      teamworkGraph: include && run?.delta.joined.length ? 'verified' : 'unverified' },
+    ...(run && include ? { graph: { at: run.at, query: run.query, delta: run.delta, source: run.source } } : {}),
+  });
 }
 
 async function campaignForIssue(d: Deps, issueKey: string) {
@@ -445,13 +620,18 @@ async function campaignForIssue(d: Deps, issueKey: string) {
 }
 
 /** What the issue panel shows for one work item. */
-export async function issueContext(d: Deps, issueKey: string) {
+export async function issueContext(d: Deps, issueKey: string, ctx?: Ctx) {
   const generated = await d.kv.get<{ campaignId: string; deliveryId?: string; role: string; summary: string }>(`issue:${issueKey}`);
   const s = generated ? await loadCampaign(d, generated.campaignId) : await campaignForIssue(d, issueKey);
   if (!s) return { campaign: null };
-  const a = analyzeCampaign(s.campaign);
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
   const deliveryIds = new Set([...s.campaign.deliveries.filter((x) => x.jira?.key === issueKey).map((x) => x.id), ...mappings.filter((m) => m.issueKey === issueKey && m.deliveryId).map((m) => m.deliveryId!)]);
+  if (!generated && !deliveryIds.size) return { campaign: null };
+  if (ctx) {
+    if (!await visibleIssue(d.jira, issueKey)) throw new UserError('Work item unavailable.');
+    await requireCampaign(d, ctx, { campaignId: s.campaign.id, expectedRevision: s.revision, digest: s.digest });
+  }
+  const a = analyzeCampaign(s.campaign);
   const rows = a.deliveries.filter((x) => generated ? !generated.deliveryId || generated.deliveryId === x.delivery.id : deliveryIds.has(x.delivery.id));
   return {
     campaign: { id: s.campaign.id, label: s.campaign.label, revision: s.revision, synthetic: s.campaign.synthetic },
@@ -468,6 +648,11 @@ export async function gateCheck(d: Deps, ctx: Ctx, issueKey: string): Promise<Ga
   const s = await campaignForIssue(d, issueKey);
   if (!s) return { allow: true, message: 'No CutRecall campaign is saved on this site.', lines: [], checkedAt: ctx.now() };
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
+  if (!mappings.some(m => m.issueKey === issueKey) && !s.campaign.deliveries.some(x => x.jira?.key === issueKey) &&
+      await d.kv.get('mapped-campaign:' + issueKey)) {
+    await audit(d, ctx, s.campaign.id, 'gate.refused', `${issueKey}: incomplete mapping`, s.digest, s.digest);
+    return { allow: false, checkedAt: ctx.now(), lines: [], message: 'CutRecall mapping incomplete. Review the mapping in the saved campaign before publishing.' };
+  }
   const pending = mappings.find(m => m.issueKey === issueKey && !s.campaign.deliveries.some(x => x.id === m.deliveryId));
   const g: GateDecision = pending ? {
     allow: false, checkedAt: ctx.now(),
@@ -489,7 +674,7 @@ export interface ClearanceSync {
 /** Write the "Release clearance" field on every work item linked to a delivery, from the saved revision. */
 export async function syncClearance(d: Deps, ctx: Ctx, target?: CheckTarget): Promise<ClearanceSync> {
   if (!d.jira) throw new UserError('Jira is not connected in this environment.');
-  const s = target ? await loadCampaign(d, target.campaignId) : await currentCampaign(d);
+  const s = target ? await authorized(d, ctx, target.campaignId) : await currentCampaign(d);
   if (!s) throw new UserError('No campaign saved yet.');
   if (target && (target.revision !== s.revision || target.digest !== s.digest)) throw new ConflictError('Reload before syncing a newer campaign revision.');
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
@@ -524,12 +709,12 @@ const MAX_DRAFTS = 20;
  * Draft a restriction from an instruction: pasted text, or the newest comment on a work item that names
  * a source in the campaign. Saves the draft for review; never changes the campaign.
  */
-export async function draftFromMessage(d: Deps, ctx: Ctx, input: { issueKey?: string; text?: string; via: StoredDraft['via'] }): Promise<StoredDraft> {
-  const s = await currentCampaign(d);
-  if (!s) throw new UserError('No campaign saved yet. Open CutRecall and load or import a campaign first.');
+export async function draftFromMessage(d: Deps, ctx: Ctx, input: SavedTarget & { issueKey?: string; text?: string; via: StoredDraft['via'] }): Promise<StoredDraft> {
+  const s = await requireCampaign(d, ctx, input);
   const key = input.issueKey?.trim().toUpperCase();
   if (key && !/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new UserError('Work item key must look like PROJ-123');
   let source: DraftSource;
+  if (key && input.text?.trim() && !await visibleIssue(d.jira, key)) throw new UserError('Work item unavailable.');
   if (input.text?.trim()) source = { text: input.text.trim().slice(0, 2000), ...(key ? { issueKey: key } : {}) };
   else if (key) {
     if (!d.jira) throw new UserError('Jira is not connected in this environment.');
@@ -541,25 +726,39 @@ export async function draftFromMessage(d: Deps, ctx: Ctx, input: { issueKey?: st
   } else throw new UserError('Give the instruction text or a work item key to read it from.');
   const draft = draftRestriction(s.campaign, source, { now: ctx.now() });
   const stored: StoredDraft = { draft, campaignId: s.campaign.id, revision: s.revision, createdAt: ctx.now(), createdBy: ctx.accountId, via: input.via, state: 'pending' };
-  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
-  await d.kv.set(`drafts:${s.campaign.id}`, [stored, ...list.filter((x) => x.draft.id !== draft.id)].slice(0, MAX_DRAFTS));
-  await audit(d, ctx, s.campaign.id, 'intake.draft', `${draft.id} from ${source.issueKey ?? 'pasted text'}${draft.questions.length ? ` (${draft.questions.length} open questions)` : ''}`, s.digest, s.digest);
+  const list = await ownDrafts(d, ctx, s.campaign.id);
+  await d.kv.set(draftKey(ctx, s.campaign.id), [stored, ...list.filter((x) => x.draft.id !== draft.id)].slice(0, MAX_DRAFTS));
+  await audit(d, ctx, s.campaign.id, 'intake.draft', `${draft.id} from ${source.issueKey ? 'Jira' : 'pasted text'}${draft.questions.length ? ` (${draft.questions.length} open questions)` : ''}`, s.digest, s.digest);
   return stored;
 }
 
-export async function listDrafts(d: Deps): Promise<StoredDraft[]> {
-  const s = await currentCampaign(d);
-  return s ? ((await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? []) : [];
+const draftKey = (ctx: Ctx, id: string) => `drafts:${id}:${viewerKey(ctx.accountId)}`;
+
+async function ownDrafts(d: Deps, ctx: Ctx, id: string) {
+  const list = await d.kv.get<StoredDraft[]>(draftKey(ctx, id))
+    ?? await d.kv.get<StoredDraft[]>(`drafts:${id}`) ?? [];
+  return list.filter(x => x.createdBy === ctx.accountId && x.campaignId === id);
 }
 
-/** Record that the producer applied (and saved) or dismissed a draft. */
-export async function setDraftState(d: Deps, ctx: Ctx, id: string, state: 'applied' | 'dismissed'): Promise<StoredDraft[]> {
-  const s = await currentCampaign(d);
-  if (!s) throw new UserError('No campaign saved yet.');
-  const list = (await d.kv.get<StoredDraft[]>(`drafts:${s.campaign.id}`)) ?? [];
-  if (!list.some((x) => x.draft.id === id)) throw new UserError(`Draft ${id} not found.`);
-  const next = list.map((x) => (x.draft.id === id ? { ...x, state } : x));
-  await d.kv.set(`drafts:${s.campaign.id}`, next);
+export async function listDrafts(d: Deps, ctx: Ctx, target: SavedTarget): Promise<StoredDraft[]> {
+  const s = await requireCampaign(d, ctx, target);
+  const out: StoredDraft[] = [];
+  for (const row of await ownDrafts(d, ctx, s.campaign.id)) {
+    if (await visibleSource(d.jira, row.draft.source)) out.push(row);
+  }
+  return out;
+}
+
+export async function setDraftState(d: Deps, ctx: Ctx, target: SavedTarget, id: string, state: 'applied' | 'dismissed'): Promise<StoredDraft[]> {
+  const s = await requireCampaign(d, ctx, target);
+  const list = await ownDrafts(d, ctx, s.campaign.id);
+  const row = list.find(x => x.draft.id === id);
+  if (!row || !await visibleSource(d.jira, row.draft.source)) throw new UserError('Draft not found.');
+  if (state === 'applied' && (!row.draft.restriction || !s.campaign.restrictions.some(r =>
+    r.id === row.draft.restriction?.id && r.revision === row.draft.restriction.revision &&
+    r.evidence?.ref === row.draft.restriction.evidence?.ref))) throw new ConflictError('Save the reviewed restriction before marking it applied.');
+  const next = list.map(x => x === row ? { ...x, state } : x);
+  await d.kv.set(draftKey(ctx, s.campaign.id), next);
   await audit(d, ctx, s.campaign.id, `intake.${state}`, id, s.digest, s.digest);
-  return next;
+  return listDrafts(d, ctx, target);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeCampaign, clearanceByIssue, releaseGate, setAsOf, setRestrictionSpan, type WorkLink } from '../src/index.ts';
+import { analyzeCampaign, attachRender, linkDelivery, setDeliveryEdit, clearanceByIssue, releaseGate, setAsOf, setRestrictionSpan, type WorkLink } from '../src/index.ts';
 import { racing } from './helpers.ts';
 
 const map: WorkLink[] = [
@@ -68,4 +68,14 @@ describe('release gate', () => {
     expect(v.get('KAN-2')).toBe('Hold');
     expect(clearanceByIssue(c, analyzeCampaign(c), map).get('KAN-2')).toBe('Clear');
   });
+});
+
+it('derives direct sample render provenance from the imported alternate and verifies all teaser frames', () => {
+  const { campaign } = racing();
+  const movie = campaign.manifests.find(m => m.fileName === 'teaser-v2.mp4')!;
+  expect(movie.sources).toEqual([{ id: 'alt02', revision: 1 }]);
+  const linked = linkDelivery(campaign, 'teaser', 'LIV-5', 'manual');
+  const fixed = attachRender(setDeliveryEdit(linked, 'teaser', movie.edit), 'teaser', movie.sha256, movie.fileName!, 'editor', campaign.mediaReports[0]!.generatedAt);
+  expect(analyzeCampaign(fixed).deliveries.find(d => d.delivery.id === 'teaser')!.verification)
+    .toMatchObject({ state: 'decoded-match', framesCompared: 84 });
 });

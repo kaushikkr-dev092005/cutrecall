@@ -2,7 +2,7 @@ import { importOtio, type ImportResult } from './otio.ts';
 import { editDigest, pictureDigest } from './graph.ts';
 import { DEFAULT_COSTS, editKey, type Alternate, type Approval, type AssetRevision, type Campaign, type CostModel, type Delivery, type EditRevision, type MediaReport, type Person, type ProvenanceManifest, type Restriction } from './model.ts';
 import { rat } from './rational.ts';
-import { EMPTY_FINDINGS_DIGEST } from './ops.ts';
+import { addEdits, EMPTY_FINDINGS_DIGEST, setDeliveryEdit } from './ops.ts';
 import { digestOf } from './hash.ts';
 
 /**
@@ -98,6 +98,10 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
       const parents = r.parents ?? [];
       if (!parents.every((p) => done.has(p) || (bundle.withholdManifests ?? []).includes(p))) continue;
       const e = byKey.get(keyByFile.get(r.timeline)!)!;
+      const sources = new Map<string, { id: string; revision: number }>();
+      for (const { child } of e.placements) {
+        if (child.kind === 'asset') sources.set(`${child.id}@${child.revision}`, { id: child.id, revision: child.revision });
+      }
       const m: ProvenanceManifest = {
         schema: 'cutrecall.provenance/1',
         artifactId: r.file.replace(/\.[^.]+$/, ''),
@@ -111,7 +115,7 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
           const pm = done.get(p)!;
           return { artifactId: pm.artifactId, sha256: pm.sha256, manifestDigest: digestOf(pm) };
         }),
-        sources: [],
+        sources: [...sources.values()],
         fileName: r.file,
       };
       done.set(r.file, m);
@@ -183,4 +187,21 @@ export function loadSample(bundle: SampleBundle): LoadedSample {
     ...(bundle.notes ? { notes: bundle.notes } : {}),
   };
   return { campaign, imports, bundle };
+}
+
+/** Load new sample evidence into an older saved project without resetting any producer decisions. */
+export function importSampleRevision(c: Campaign, bundle: SampleBundle, file: string, deliveryId: string): Campaign {
+  if (!c.synthetic || !bundle.synthetic || c.id !== bundle.id) throw new Error('Choose a revision from this sample.');
+  const sample = loadSample(bundle);
+  const imported = sample.imports[file];
+  if (!imported?.ok) throw new Error('No valid sample timeline for this file.');
+  const next = addEdits(c, imported.edits);
+  const hashes = new Set(bundle.renders.filter(r => r.timeline === file).map(r => r.sha256));
+  const manifests = sample.campaign.manifests.filter(m => hashes.has(m.sha256) && !c.manifests.some(old => old.sha256 === m.sha256));
+  const reports = bundle.mediaReports.filter(r => hashes.has(r.sha256) && !c.mediaReports.some(old => old.sha256 === r.sha256));
+  return setDeliveryEdit({
+    ...next,
+    manifests: [...c.manifests, ...manifests],
+    mediaReports: [...c.mediaReports, ...reports],
+  }, deliveryId, imported.root);
 }

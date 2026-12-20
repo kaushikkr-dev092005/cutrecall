@@ -16,8 +16,8 @@ async function setup(c: Campaign = setRestrictionSpan(sample(), 'embargo-7', 240
 }
 
 async function commit(deps: svc.Deps, revision: number) {
-  const p = await svc.previewIncident(deps, ctx(), revision);
-  return svc.commitIncident(deps, ctx(), { expectedRevision: revision, incidentRevision: p.proposal.incidentRevision, projectKey: 'LIV', issueTypeId: '10001' }, { sleep: async () => {} });
+  const p = await svc.previewIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: revision });
+  return svc.commitIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: revision, incidentRevision: p.proposal.incidentRevision, projectKey: 'LIV', issueTypeId: '10001' }, { sleep: async () => {} });
 }
 
 describe('storage and concurrency', () => {
@@ -26,7 +26,7 @@ describe('storage and concurrency', () => {
     const s = await svc.currentCampaign(deps);
     expect(s!.revision).toBe(saved.revision);
     expect(s!.digest).toBe(saved.digest);
-    expect(s!.campaign.mediaReports.length).toBe(10);
+    expect(s!.campaign.mediaReports).toEqual(bundle.mediaReports);
   });
 
   it('recovers after an interrupted chunk write without replacing the last complete revision', async () => {
@@ -80,7 +80,7 @@ describe('storage and concurrency', () => {
 describe('Jira coordination contract (fake Jira)', () => {
   it('dry run lists recall, repairs, exports and reviews without writing', async () => {
     const { deps, saved } = await setup();
-    const p = await svc.previewIncident(deps, ctx(), saved.revision);
+    const p = await svc.previewIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: saved.revision });
     expect(p.proposal.issues.map((i) => i.role)).toEqual(['recall', 'repair', 'repair', 'export', 'review', 'export', 'review', 'export', 'review']);
     expect((deps.jira as FakeJira).creates).toBe(0);
     expect(p.plan.cost).toBe(4);
@@ -101,7 +101,7 @@ describe('Jira coordination contract (fake Jira)', () => {
 
   it('links each export and review to the recall and keeps the panel on its delivery after switching campaigns', async () => {
     const { deps, saved } = await setup();
-    const preview = await svc.previewIncident(deps, ctx(), saved.revision);
+    const preview = await svc.previewIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: saved.revision });
     const created = await commit(deps, saved.revision);
     expect(created.links).toHaveLength(created.results.length - 1);
     expect(new Set(created.links.map(l => l.from)).size).toBe(created.links.length);
@@ -115,7 +115,7 @@ describe('Jira coordination contract (fake Jira)', () => {
 
   it('proposes no Jira work when all deliveries are clear', async () => {
     const { deps, saved } = await setup(setRestrictionSpan(sample(), 'embargo-7', 0, 12));
-    const preview = await svc.previewIncident(deps, ctx(), saved.revision);
+    const preview = await svc.previewIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: saved.revision });
     expect(preview.proposal.issues).toEqual([]);
     expect(preview.proposal.expectedWrites).toBe(0);
   });
@@ -146,7 +146,7 @@ describe('Jira coordination contract (fake Jira)', () => {
     expect(jira.issues.length).toBe(before);
   });
 
-  it('a real failure leaves the item pending and the retry creates it once', async () => {
+  it('a confirmed Jira rejection allows one retry', async () => {
     const { deps, saved } = await setup();
     const jira = deps.jira as FakeJira;
     jira.failCreate.add(3);
@@ -170,9 +170,9 @@ describe('Jira coordination contract (fake Jira)', () => {
 
   it('refuses to commit when the campaign changed after the dry run', async () => {
     const { deps, saved } = await setup();
-    const p = await svc.previewIncident(deps, ctx(), saved.revision);
+    const p = await svc.previewIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: saved.revision });
     await svc.saveCampaign(deps, ctx(), setRestrictionSpan(sample(), 'embargo-7', 240, 254), saved.revision, 'edit');
-    await expect(svc.commitIncident(deps, ctx(), { expectedRevision: saved.revision, incidentRevision: p.proposal.incidentRevision, projectKey: 'LIV', issueTypeId: '10001' })).rejects.toThrow(/revision/);
+    await expect(svc.commitIncident(deps, ctx(), { campaignId: bundle.id, expectedRevision: saved.revision, incidentRevision: p.proposal.incidentRevision, projectKey: 'LIV', issueTypeId: '10001' })).rejects.toThrow(/revision/);
   });
 
   it('refuses a project the user cannot access', async () => {
@@ -250,4 +250,52 @@ describe('Rovo actions answer from engine results', () => {
     const r = rovo.listPendingEvidence(setRestrictionSpan(sample(), 'embargo-7', 240, 253), 1) as { pending: string[] };
     expect(r.pending.some((p) => /Sponsor bumper: hold at output 24/.test(p))).toBe(true);
   });
+});
+
+describe('Jira retry and assignment safeguards', () => {
+  it('never repeats an uncertain write while Jira indexing still hides its token', async () => {
+    const { deps, saved } = await setup();
+    deps.jira.timeoutAfterCreate.add(1);
+    await commit(deps, saved.revision);
+    const n = deps.jira.creates;
+    deps.jira.searchLag = 1000;
+    const retry = await commit(deps, saved.revision);
+    expect(retry.results[0]?.outcome).toBe('manual');
+    expect(deps.jira.creates).toBe(n);
+    deps.jira.searchLag = 0;
+    expect((await commit(deps, saved.revision)).results[0]?.outcome).toBe('adopted');
+    expect(deps.jira.creates).toBe(n);
+  });
+
+  it('refuses an unassignable account before any writes and explicitly leaves unresolved owners unassigned', async () => {
+    const { deps, saved } = await setup();
+    const target = { campaignId: bundle.id, expectedRevision: saved.revision };
+    const { proposal } = await svc.previewIncident(deps, ctx(), target);
+    const input = { ...target, projectKey: 'LIV', issueTypeId: '10001', incidentRevision: proposal.incidentRevision };
+    const owner = proposal.issues[0]!.assignee!.name;
+    await expect(svc.commitIncident(deps, ctx(), { ...input, assignees: { [owner]: 'wrong' } })).rejects.toThrow(/assignable/);
+    expect(deps.jira.creates).toBe(0);
+    deps.jira.assignable = async () => [{ displayName: owner, accountId: 'reviewed' }];
+    await svc.commitIncident(deps, ctx(), { ...input, assignees: { [owner]: 'reviewed' } });
+    expect(deps.jira.issues[0]!.fields['assignee']).toEqual({ accountId: 'reviewed' });
+    expect(deps.jira.issues.some(x => x.fields['assignee'] === null)).toBe(true);
+  });
+
+  it('never reveals a past work item that is now hidden from the current viewer', async () => {
+    const { deps, saved } = await setup();
+    await commit(deps, saved.revision);
+    deps.jira.issue = async () => null;
+    await expect(commit(deps, saved.revision)).rejects.toThrow(/no longer visible/);
+  });
+});
+
+it('keeps confirmed incident writes on the reviewed campaign when a second viewer saves another project', async () => {
+  const { deps, saved } = await setup();
+  const target = { campaignId: bundle.id, expectedRevision: saved.revision, digest: saved.digest };
+  const { proposal } = await svc.previewIncident(deps, ctx(), target);
+  await svc.saveCampaign(deps, ctx('second'), { ...sample(), id: 'other' }, null, 'switch');
+  const result = await svc.commitIncident(deps, ctx(), { ...target, incidentRevision: proposal.incidentRevision, projectKey: 'LIV', issueTypeId: '10001' });
+  expect(result.results).toHaveLength(proposal.issues.length);
+  expect((await svc.issueContext(deps, result.results[0]!.key!, ctx())).campaign?.id).toBe(bundle.id);
+  expect((await svc.auditTrail(deps, 'other')).map(x => x.action)).toEqual(['switch']);
 });

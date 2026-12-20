@@ -182,7 +182,7 @@ describe('Forge entry points with simulated platform transport', () => {
       } } } };
     const saved = await invoke('saveCampaign', { campaign, expectedRevision: null });
     expect(saved.ok).toBe(true);
-    expect((await invoke('setMapping', { campaignId: campaign.id, issueKey: 'LIV-5', deliveryId: 'teaser' })).ok).toBe(true);
+    expect((await invoke('setMapping', { campaignId: campaign.id, expectedRevision: 1, digest: saved.data.digest, issueKey: 'LIV-5', deliveryId: 'teaser' })).ok).toBe(true);
     const read = await invoke('refreshGraph', { issueKey: 'LIV-1', campaignId: campaign.id, expectedRevision: 1, digest: saved.data.digest });
     expect(read.ok).toBe(true);
     const input = { reference: read.data.reference.toLowerCase(), accountId: 'acc-1' };
@@ -201,4 +201,129 @@ describe('Forge entry points with simulated platform transport', () => {
     expect(denied).toMatchObject({ verified: false, state: 'unknown' });
     expect(JSON.stringify(denied)).not.toMatch(/secret text|LIV-5/);
   });
+});
+
+describe('Reviewed graph saves through the Forge resolver', () => {
+  async function preview() {
+    const { racing } = await import('../../packages/engine/test/helpers.ts');
+    const { projectLinks } = await import('../../packages/engine/src/index.ts');
+    const { resolver } = await import('../../backend/index.ts');
+    const { campaign } = racing();
+    const invoke = async (functionKey: string, payload: object, accountId = 'acc-1') =>
+      resolver({ call: { functionKey, payload }, context: { cloudId: 'cloud-1' } },
+        { principal: { accountId }, installContext: 'site' }) as Promise<{ ok: boolean; data: any; error?: string }>;
+    const graph = { linked: true, partial: false, done: true };
+    responder = c => c.kind === 'jira'
+      ? { status: 200, body: { id: c.path?.includes('LIV-5') ? '1005' : '1001', key: c.path?.includes('LIV-5') ? 'LIV-5' : 'LIV-1', fields: {} } }
+      : { status: 200, body: { data: { jiraWorkItemHierarchy: {
+        edges: graph.linked ? [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:cloud-1:issue/1005', key: 'LIV-5',
+          status: { name: graph.done ? 'Delivered' : 'Open', statusCategory: { key: graph.done ? 'done' : 'new' } } } }] : [],
+        pageInfo: { hasNextPage: graph.partial, endCursor: null },
+      } } } };
+    const saved = await invoke('saveCampaign', { campaign, expectedRevision: null });
+    const target = { campaignId: campaign.id, expectedRevision: 1, digest: saved.data.digest };
+    expect(await invoke('setMapping', { ...target, issueKey: 'LIV-5', deliveryId: 'teaser' })).toMatchObject({ ok: true });
+    const { data } = await invoke('refreshGraph', { ...target, issueKey: 'LIV-1' });
+    const graphReview = { reference: data.reference, decisionDigest: data.decisionDigest };
+    expect(await invoke('confirmGraphPreview', graphReview)).toMatchObject({ ok: true });
+    const payload = { campaign: projectLinks(campaign, data.delta, 'LIV-1'), expectedRevision: 1, graphReview };
+    return { invoke, payload, graph, target };
+  }
+
+  it.each(['unlink', 'reopen', 'partial', 'forged', 'omitted', 'unreviewed edit', 'another viewer'])('refuses %s at final save without syncing clearance', async mode => {
+    const { invoke, payload, graph } = await preview();
+    const before = structuredClone(store);
+    if (mode === 'unlink') graph.linked = false;
+    if (mode === 'reopen') graph.done = false;
+    if (mode === 'partial') graph.partial = true;
+    if (mode === 'forged') payload.graphReview.decisionDigest = 'wrong';
+    if (mode === 'unreviewed edit') payload.campaign = { ...payload.campaign, restrictions: [] };
+    const result = await invoke('saveCampaign', mode === 'omitted' ? { ...payload, graphReview: undefined } : payload,
+      mode === 'another viewer' ? 'other' : 'acc-1');
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/read linked work|preview/i);
+    expect(store).toEqual(before);
+  });
+
+  it('persists only the recomputed projection with its check time and allows later editorial saves', async () => {
+    const { invoke, payload } = await preview();
+    const result = await invoke('saveCampaign', payload);
+    expect(result).toMatchObject({ ok: true, data: { revision: 2, graphReadAt: expect.any(String) } });
+    expect(calls.filter(x => x.kind === 'twg')).toHaveLength(3);
+    expect(await invoke('saveCampaign', { campaign: { ...payload.campaign, label: 'New title' }, expectedRevision: 2 })).toMatchObject({ ok: true });
+  });
+});
+
+describe('Campaign and viewer isolation', () => {
+  async function projects() {
+    const { racing, bundle } = await import('../../packages/engine/test/helpers.ts');
+    const { loadSample } = await import('../../packages/engine/src/index.ts');
+    const { resolver, rovoTraceExposure } = await import('../../backend/index.ts');
+    const invoke = async (functionKey: string, payload: object, accountId = 'acc-1') =>
+      resolver({ call: { functionKey, payload }, context: { cloudId: 'cloud-1' } },
+        { principal: { accountId }, installContext: 'site' }) as Promise<{ ok: boolean; data: any; error?: string }>;
+    const a = racing().campaign, b = loadSample(bundle('documentary')).campaign;
+    const first = await invoke('saveCampaign', { campaign: a });
+    const second = await invoke('saveCampaign', { campaign: b }, 'acc-2');
+    const target = { campaignId: a.id, expectedRevision: 1, digest: first.data.digest };
+    const other = { campaignId: b.id, expectedRevision: 1, digest: second.data.digest };
+    return { a, b, target, other, invoke, rovoTraceExposure };
+  }
+
+  it('pins the saved selection, incidents, evidence, audit and Rovo to the requested campaign', async () => {
+    const { a, b, target, other, invoke, rovoTraceExposure } = await projects();
+    expect((await invoke('getState', {})).data.campaign.id).toBe(a.id);
+    expect((await invoke('getState', {}, 'acc-2')).data.campaign.id).toBe(b.id);
+    expect((await invoke('previewIncident', target)).data.campaignId).toBe(a.id);
+    expect((await invoke('evidence', target)).data.json.campaign.id).toBe(a.id);
+    expect((await invoke('auditTrail', target)).data[0].actor).toBe('acc-1');
+    expect(await rovoTraceExposure(target, { accountId: 'acc-1' })).toMatchObject({ campaign: a.label });
+    expect(await rovoTraceExposure(other, { accountId: 'acc-2' })).toMatchObject({ campaign: b.label });
+    for (const action of ['previewIncident', 'listDrafts', 'auditTrail', 'evidence']) {
+      expect((await invoke(action, { ...target, expectedRevision: 0 })).ok).toBe(false);
+      expect((await invoke(action, { ...target, digest: other.digest })).ok).toBe(false);
+      expect((await invoke(action, {})).ok).toBe(false);
+    }
+  });
+
+  it('does not repeat private comments to another viewer or after Jira withdraws access', async () => {
+    const { target, invoke } = await projects();
+    const comment = { id: '7', created: '2026-12-20T09:00:00Z', author: { displayName: 'Legal' }, body: 'Confidential hold Cam 07 frames 240-252 until 6 pm IST' };
+    responder = c => ({ status: 200, body: c.path?.includes('comment/7') ? comment :
+      c.path?.includes('comment') ? { comments: [comment] } : { key: 'LIV-4', id: '1004', fields: {} } });
+    const created = await invoke('draftFromMessage', { ...target, issueKey: 'LIV-4' });
+    expect(created.data.campaignId).toBe(target.campaignId);
+    expect((await invoke('listDrafts', target)).data).toHaveLength(1);
+    expect((await invoke('listDrafts', target, 'acc-2')).data).toEqual([]);
+    const change = { ...target, id: created.data.draft.id, state: 'dismissed' };
+    expect((await invoke('setDraftState', change, 'acc-2')).ok).toBe(false);
+    responder = () => ({ status: 403, body: { message: 'Confidential' } });
+    expect((await invoke('listDrafts', target)).data).toEqual([]);
+    expect((await invoke('setDraftState', change)).ok).toBe(false);
+    expect(JSON.stringify(await invoke('evidence', target))).not.toMatch(/Confidential|LIV-4/);
+  });
+
+  it('requires confirmation before replacing an existing mapping and rejects stale reviews', async () => {
+    const { target, invoke } = await projects();
+    responder = () => ({ status: 200, body: { id: '1005', key: 'LIV-5', fields: {} } });
+    const mapping = { ...target, issueKey: 'LIV-5', deliveryId: 'teaser' };
+    expect((await invoke('setMapping', mapping)).ok).toBe(true);
+    const correction = { ...mapping, deliveryId: 'launch' };
+    expect((await invoke('setMapping', correction)).ok).toBe(false);
+    const review = await invoke('reviewMapping', correction);
+    expect(review.data).toMatchObject({ previous: 'teaser', next: 'launch' });
+    expect((await invoke('setMapping', { ...correction, previous: review.data.previous })).ok).toBe(true);
+    expect((await invoke('setMapping', { ...mapping, previous: review.data.previous })).ok).toBe(false);
+  });
+});
+
+it('treats contradictory work item identities and missing status categories as incomplete', async () => {
+  for (const rows of [[['LIV-1','1','done'], ['LIV-2','1','done']], [['LIV-3','3',null]]]) {
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: {
+      edges: rows.map(([key, id, category]) => ({ node: { __typename: 'JiraWorkItem', id, key,
+        status: { name: 'Closed', statusCategory: category ? { key: category } : null } } })),
+      pageInfo: { hasNextPage: false },
+    } } } });
+    expect((await forgeGraph.hierarchy('ari:x', ['LINKED'])).truncated).toBe(true);
+  }
 });

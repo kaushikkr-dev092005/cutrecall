@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeCampaign, describeInstant, editKey, inclusiveLabel, parseInstant, planRepairs, setAsOf, setRestrictionSpan, type Campaign, type PlanOptions, type StatusCode } from '@cutrecall/engine';
-import { backend, type Integration } from './backend.ts';
+import { backend, download, type Integration } from './backend.ts';
 import { ArrowRight, Camera, CalendarClock, Check, ChevronRight, FileCheck2, FileText, FlaskConical, GitFork, ListVideo, Network, RefreshCcw, Save, Scissors, Undo2 } from 'lucide-react';
 import { Brand, Library, Modal, Utilities } from './Library.tsx';
 import { SAMPLES, useSession, type SessionApi } from './state.ts';
@@ -33,7 +33,7 @@ function diff(a: Campaign, b: Campaign): string[] {
   for (const d of b.deliveries) {
     const o = a.deliveries.find((x) => x.id === d.id);
     if (!o) {
-      out.push(`new delivery ${d.label}`);
+      out.push(`new delivery ${d.label}${d.jira ? ' · ' + d.jira.key : ''}`);
       continue;
     }
     if (o.publishAt !== d.publishAt) out.push(`${d.label}: publish ${o.publishAt} → ${d.publishAt}`);
@@ -124,7 +124,8 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
   const sample = SAMPLES.find(x => x.id === c.id);
   const asset = c.assets.find(x => x.id === r?.asset.id && x.revision === r.asset.revision);
   const lift = r?.before ? describeInstant(parseInstant(r.before), c.zone) : null;
-  const changes = s.saved ? diff(s.saved.campaign, c) : [];
+  const submitted = s.pendingGraph?.campaign ?? c;
+  const changes = s.saved ? diff(s.saved.campaign, submitted) : [];
   const baseline = useMemo(() => s.saved && s.dirty ? analyzeCampaign(s.saved.campaign) : null, [s.saved, s.dirty]);
   const changesToHolds = baseline && !preview ? a.deliveries.filter(d => d.status === 'hold' &&
     baseline.deliveries.find(x => x.delivery.id === d.delivery.id)?.status !== 'hold') : [];
@@ -207,12 +208,19 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
     </section>}
     {stillOpen && <StillRecall s={s} close={() => setStillOpen(false)} />}
     {reviewing && <Modal title="Review changes before saving" close={() => !s.saving && setReviewing(false)}>
+      {s.pendingGraph && <p>Graph check {s.pendingGraph.reference} · {s.pendingGraph.at}. Jira will be checked again before saving.</p>}
       <ul>{changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+      {submitted !== c && <div className="banner warn"><div><strong>These later edits will stay unsaved</strong>
+        <ul>{diff(submitted, c).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
       <p className="muted">{backend.kind === 'local' ? 'This saves the project in this browser.' : 'This saves the shared project in Forge and attempts to sync Release clearance on linked Jira items.'} No workflow transition or publication is performed.</p>
       <div className="row end"><button className="btn" disabled={s.saving} onClick={() => setReviewing(false)}>Cancel</button>
       <button className="btn primary" disabled={s.saving} onClick={async () => { await s.save(); setReviewing(false); }}>{s.saving ? 'Saving…' : 'Confirm save'}</button></div>
     </Modal>}
-    {s.error && <div className="banner hold" role="alert"><span className="grow">{s.error}</span>{s.conflict && <button className="btn" onClick={() => location.reload()}>Reload latest revision</button>}<button className="btn subtle" onClick={() => s.setError('')}>Dismiss</button></div>}
+    {s.saveNotice && <div className="banner info" role="status">{s.saveNotice}</div>}
+    {s.error && <div className="banner hold" role="alert"><span className="grow">{s.error}</span>
+      {s.pendingGraph && <><span>Keep a copy of your edits before returning to saved.</span>
+        <button className="btn" onClick={() => download(`cutrecall-${c.id}-unsaved.json`, JSON.stringify(c))}>Download unsaved copy</button></>}
+      {s.conflict && !s.pendingGraph && <button className="btn" onClick={() => location.reload()}>Reload latest revision</button>}<button className="btn subtle" onClick={() => s.setError('')}>Dismiss</button></div>}
     <div className="sr-only" aria-live="polite">{s.lastAction}</div>
     {c.asOf && <div className="banner warn small">
       <span className="grow"><b>Simulated publication clock</b> · {describeInstant(parseInstant(c.asOf), c.zone).local}. Earlier releases are treated as public. No publication or removal has been performed.</span>
@@ -289,7 +297,7 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
       </>}
       {tab === 'atlassian' && <AtlassianPanel s={s} a={a} plan={plan} opts={opts} siteUrl={siteUrl} integrations={integrations} setIntegrations={setIntegrations} inspect={id => { select(id); go('timeline'); }} />}
       {tab === 'lineage' && <LineagePanel a={a} inspect={(id, f) => { select(id, f); go('timeline'); }} />}
-      {tab === 'evidence' && <EvidencePanel s={s} a={a} plan={plan} integrations={integrations} />}
+      {tab === 'evidence' && <EvidencePanel opts={opts} s={s} a={a} plan={plan} integrations={integrations} />}
     </div>
   </div>;
 }
@@ -310,7 +318,7 @@ function IssuePanel({ issueKey }: { issueKey: string }) {
   }, [issueKey]);
   if (err) return <div className="issuepanel banner warn small">{err}</div>;
   if (!data) return <div className="issuepanel muted small">Loading CutRecall…</div>;
-  if (!data.campaign) return <div className="issuepanel small">No CutRecall campaign is saved on this site. Open Apps → CutRecall.</div>;
+  if (!data.campaign) return <div className="issuepanel small">No delivery is mapped to {issueKey}. Open Apps → CutRecall to review mappings.</div>;
   return (
     <div className="issuepanel" data-testid="issue-panel">
       <div className="row small">

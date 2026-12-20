@@ -58,7 +58,7 @@ export class FakeJira implements JiraPort {
   }
   async create(fields: Record<string, unknown>) {
     const n = ++this.creates;
-    if (this.failCreate.has(n)) throw new Error('HTTP 500 from fake Jira');
+    if (this.failCreate.has(n)) throw Object.assign(new Error('HTTP 400 rejected before creation'), { status: 400 });
     const issue = { id: String(5000 + this.issues.length), key: `LIV-${100 + this.issues.length}`, fields };
     this.issues.push(issue);
     if (this.timeoutAfterCreate.has(n)) throw new Error('network timeout after request was sent');
@@ -70,11 +70,16 @@ export class FakeJira implements JiraPort {
   async link(type: string, inward: string, outward: string) {
     this.links.push({ type, inward, outward });
   }
-  async assignable() {
+  async assignable(): Promise<{ accountId: string; displayName: string }[]> {
     return [];
   }
   /** Comments per work item key, newest first. */
   commentsByKey = new Map<string, { id: string; author: string; created: string; text: string }[]>();
+  async comment(key: string, id: string) {
+    const comment = this.commentsByKey.get(key)?.find(x => x.id === id);
+    if (!comment) throw new Error('Comment unavailable');
+    return comment;
+  }
   async comments(key: string, max: number) {
     return (this.commentsByKey.get(key) ?? []).slice(0, max);
   }

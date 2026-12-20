@@ -27,6 +27,8 @@ modules:
         tools for current facts. When given a handoff reference, always call
         Check handoff again, including on follow-up requests. It alone reads
         live linked work. Never substitute a saved-revision action if it fails.
+        For every saved-only tool and draft, ask for the campaign ID and
+        saved revision displayed in CutRecall if missing. Never guess them.
         Lead with any changed or incomplete result. Name any Done work item
         whose delivery still has a hold, its exact source and output frames,
         what the old edit misses, the next owner and the proposed fix. Compare
@@ -46,7 +48,7 @@ modules:
         Jira for any other action.
       conversationStarters:
         - Why did the bumper become blocked?
-        - Which cuts can still ship before 18:00?
+        - Which cuts can still ship at their scheduled time?
         - Can a Done item still have restricted footage? Ask me for a handoff reference.
         - What evidence is still missing?
         - Draft a restriction from the latest comment on this work item
@@ -79,6 +81,16 @@ modules:
       description: Lists every delivery whose output frames show restricted source
         frames, with exact output frames, source frames and the applicable rule.
       inputs:
+        campaignId:
+          title: Campaign ID
+          type: string
+          required: true
+          description: The exact campaign ID displayed by CutRecall.
+        expectedRevision:
+          title: Saved revision
+          type: string
+          required: true
+          description: The displayed saved revision number in digits.
         restrictionId:
           title: Restriction ID
           type: string
@@ -92,6 +104,16 @@ modules:
         short, bumper) including reasons, what was checked, owner and next
         action.
       inputs:
+        campaignId:
+          title: Campaign ID
+          type: string
+          required: true
+          description: The exact campaign ID displayed by CutRecall.
+        expectedRevision:
+          title: Saved revision
+          type: string
+          required: true
+          description: The displayed saved revision number in digits.
         delivery:
           title: Delivery
           type: string
@@ -104,6 +126,16 @@ modules:
       description: Computes the minimum-cost repair plan on a sandbox copy without
         changing anything, and explains the runner-up.
       inputs:
+        campaignId:
+          title: Campaign ID
+          type: string
+          required: true
+          description: The exact campaign ID displayed by CutRecall.
+        expectedRevision:
+          title: Saved revision
+          type: string
+          required: true
+          description: The displayed saved revision number in digits.
         mode:
           title: Mode
           type: string
@@ -116,6 +148,16 @@ modules:
       description: Lists missing or stale exports, unverified renders, expired
         approvals and unresolved media identities.
       inputs:
+        campaignId:
+          title: Campaign ID
+          type: string
+          required: true
+          description: The exact campaign ID displayed by CutRecall.
+        expectedRevision:
+          title: Saved revision
+          type: string
+          required: true
+          description: The displayed saved revision number in digits.
         delivery:
           title: Delivery
           type: string
@@ -130,6 +172,16 @@ modules:
         its assumptions and questions. Nothing changes until the producer
         confirms it in CutRecall.
       inputs:
+        campaignId:
+          title: Campaign ID
+          type: string
+          required: true
+          description: The exact campaign ID displayed by CutRecall.
+        expectedRevision:
+          title: Saved revision
+          type: string
+          required: true
+          description: The displayed saved revision number in digits.
         issueKey:
           title: Work item key
           type: string

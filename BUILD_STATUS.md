@@ -1,30 +1,26 @@
 # CutRecall build status
 
-Updated 20 December 2026 IST for `feature/graph-rovo-handoff`.
+20 December 2026 · `feature/graph-rovo-handoff`
 
-The comparison combines the redesigned workbench from `master` with the release features from `feature/release-gate-and-recall`. It adds a fresh Jira and Teamwork Graph read from Rovo, replay of the original edit plan, a reviewable comparison and project-specific lookup for newly mapped release checks.
+**Local checks passed. Live Atlassian verification is pending.** The starting code matches candidate `71afed2` at tree `8b2e2b94f1249a6a9e0fd4737b116175cfb5d673`. The GitHub merge recreates that tree from `7be3a32` and `4267c8d`. The next commit adds the reviewed save, scoped operations and verified teaser replacement.
 
-## Local verification
+## What changed
 
-Checked with Node 24 on Linux. The Atlassian API tests use simulated responses. Browser tests run in Chromium.
+- Confirming a Graph preview reads Jira and Graph again. An obsolete or partial comparison leaves the saved revision and clearance field untouched. The saved event records the final read time.
+- Campaign IDs and revisions travel with incident, draft, Rovo and evidence requests. Users review a mapping before changing it. Uncertain Jira creates wait for reconciliation when the token is still missing.
+- An 84-frame replacement for the same teaser uses the clean alternate. Older saved samples can import its manifest and media report while keeping their existing links.
+
+## Verification
 
 | Check | Result |
 |---|---|
-| `npm run verify:local` | Passed, including TypeScript, the production build and the following checks |
-| `npm test` | 110 engine tests and 67 integration tests passed |
-| `npm run verify:offline` | 19 checks passed |
-| `npm run validate:manifest` | Schema passed with 6 actions, 1 agent, 1 validator and 1 custom field |
-| `npm run test:e2e` | 25 passed, including the narrow view and a simulated Forge bridge |
-| `npm run verify:media` | All 22 files matched, with 4,454 decoded frames |
-| `npm run verify:otio-export` | OpenTimelineIO 0.18.1 read all 12 exports |
-| `cd kit && python verify_kit.py --otio --media` | 7 timelines, 8 cases, 24 end boundaries and 960 decoded frame comparisons passed |
+| TypeScript, production builds, offline manifest | Passed. Six actions, one agent, one validator and one custom field |
+| Engine | 111 passed |
+| Integration with simulated Atlassian transport | 87 passed |
+| Playwright, including mobile and a simulated Forge bridge | 28 passed |
+| Offline reference checks | 19 passed |
+| FFmpeg | 23 files, 4,538 decoded frames matched, none skipped |
+| OpenTimelineIO 0.18.1 | 13 exports read, including the repaired teaser |
+| Independent kit | 7 timelines, 8 cases, 24 boundaries, 960 decoded-frame comparisons passed |
 
-The clean-take still was regenerated from the kit video with FFmpeg 9.0.2 and verified against the original Git blob before the final test run. Its bytes are unchanged.
-
-## What remains unverified
-
-The earlier release branch records a version 3 development installation on 18 December. That build predates this comparison. This combined branch has no verified Forge lint, deployment, live app test or judge installation link. The new issue-status scope requires an installation upgrade on an existing site.
-
-Follow the [installed Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). Capture an actual relationship change, the Rovo action rereading the same reference after a status change, the Jira transition result and a separate-site installation. Keep the sample media labeled in the recording.
-
-[More test evidence](docs/EVIDENCE.md) · [Local walkthrough](docs/JUDGE.md)
+See the [feature checklist, failures and reproduction steps](docs/IMPLEMENTATION.md) and the [installed-site walkthrough](docs/LIVE_HANDOFF.md). The 18 December development installation predates these changes. The new build still needs Forge lint, deployment, installation, a populated Graph read, Rovo replies, workflow and field checks, and a separate-site install. There is no live deployment or impact claim for this revision.

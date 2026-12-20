@@ -294,7 +294,7 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
           <summary>Switch the gate on in Jira</summary>
           <ol>
             <li>Open your space → Space settings → Workflows, and edit the workflow in the <strong>new workflow editor</strong>. The gate is a function validator, which Jira only lets you add there. Team-managed spaces always use it; in a company-managed project, switch to the new editor first.</li>
-            <li>Select the transition into your published (or Done) status → Rules → Add rule → <em>Validate details</em> → <strong>CutRecall release gate</strong>. Save the workflow.</li>
+            <li>Select the transition into your Published status, keeping Done separate → Rules → Add rule → <em>Validate details</em> → <strong>CutRecall release gate</strong>. Save the workflow.</li>
             <li>Add the <strong>Release clearance</strong> field to the work type's fields so it shows on the work item and the board.</li>
             <li>Link each delivery's work item (Teamwork Graph or a mapping), then try moving a held one to Published.</li>
           </ol>
@@ -315,13 +315,15 @@ function Intake({ s }: { s: S }) {
   const [err, setErr] = useState('');
   const refresh = async () => {
     if (local) return;
-    const r = await backend.call<StoredDraft[]>('listDrafts');
+    const r = await backend.call<StoredDraft[]>('listDrafts', s.target);
     if (r.ok) setDrafts(r.data);
-    else setErr(r.error);
+    else { setDrafts([]); setErr(r.error); }
   };
   useEffect(() => {
+    setReview(null);
+    setDrafts([]);
     void refresh();
-  }, []);
+  }, [c.id, s.saved?.revision]);
   // After a save, mark the confirmed draft as applied on the server.
   const savedRev = s.saved?.revision;
   const seen = useRef(savedRev);
@@ -329,10 +331,10 @@ function Intake({ s }: { s: S }) {
     if (seen.current === savedRev) return;
     seen.current = savedRev;
     let id: string | null = null;
-    try { id = sessionStorage.getItem(PENDING_KEY); } catch { /* optional */ }
+    try { id = sessionStorage.getItem(PENDING_KEY + c.id); } catch { /* optional */ }
     if (!id || local || s.dirty) return;
-    try { sessionStorage.removeItem(PENDING_KEY); } catch { /* optional */ }
-    void backend.call<StoredDraft[]>('setDraftState', { id, state: 'applied' }).then((r) => r.ok && setDrafts(r.data));
+    try { sessionStorage.removeItem(PENDING_KEY + c.id); } catch { /* optional */ }
+    void backend.call<StoredDraft[]>('setDraftState', { ...s.target, id, state: 'applied' }).then((r) => r.ok && setDrafts(r.data));
   }, [savedRev]);
   const pending = drafts.filter((d) => d.state === 'pending');
   return (
@@ -350,7 +352,7 @@ function Intake({ s }: { s: S }) {
         <input type="text" aria-label="Work item key to read" placeholder="KAN-4" value={issueKey} onChange={(e) => setIssueKey(e.target.value.toUpperCase())} style={{ width: 90 }} />
         <button className="btn" disabled={local || !issueKey} onClick={async () => {
           setErr('');
-          const r = await backend.call<StoredDraft>('draftFromMessage', { issueKey });
+          const r = await backend.call<StoredDraft>('draftFromMessage', { ...s.target, issueKey });
           if (r.ok) { setReview(r.data); void refresh(); } else setErr(r.error);
         }}>Read comments</button>
       </div>
@@ -364,7 +366,7 @@ function Intake({ s }: { s: S }) {
               <li key={d.draft.id} className="row">
                 <span className="grow">{d.via === 'rovo' ? 'Rovo' : 'Workbench'} · {d.draft.source.issueKey ?? 'pasted'} · “{d.draft.source.text.slice(0, 80)}”{d.draft.questions.length ? ` · ${d.draft.questions.length} question${d.draft.questions.length === 1 ? '' : 's'}` : ''}</span>
                 <button className="btn subtle" onClick={() => setReview(d)}>Review</button>
-                <button className="btn subtle" onClick={async () => { const r = await backend.call<StoredDraft[]>('setDraftState', { id: d.draft.id, state: 'dismissed' }); if (r.ok) setDrafts(r.data); }}>Dismiss</button>
+                <button className="btn subtle" onClick={async () => { const r = await backend.call<StoredDraft[]>('setDraftState', { ...s.target, id: d.draft.id, state: 'dismissed' }); if (r.ok) setDrafts(r.data); }}>Dismiss</button>
               </li>
             ))}
           </ul>
@@ -401,14 +403,14 @@ function DraftReview({ s, stored, close }: { s: S; stored: StoredDraft; close: (
     if (!d.restriction || !span) return;
     const ok = s.apply((x) => applyDraft(x, d, `Producer via CutRecall (${stored.via === 'rovo' ? 'Rovo draft' : 'workbench draft'})`, { span }), `Confirm embargo draft: ${d.asset?.id} ${inclusiveLabel(span)}`);
     if (ok) {
-      try { sessionStorage.setItem(PENDING_KEY, d.id); } catch { /* optional */ }
+      try { sessionStorage.setItem(PENDING_KEY + c.id, d.id); } catch { /* optional */ }
       close();
     }
   };
   return (
     <div className="card draft" data-testid="draft-review">
       <div className="row"><strong className="grow">Review the drafted restriction</strong><button className="btn subtle" onClick={close}>Close</button></div>
-      <p className="small muted">Read from {d.source.issueKey ? `${d.source.issueKey}${d.source.author ? `, comment by ${d.source.author}` : ''}` : 'pasted text'}: “{d.source.text}”</p>
+      <p className="small muted">Read from {d.source.issueKey ? `${d.source.issueKey}${d.source.commentId ? ' · comment ' + d.source.commentId : ''}${d.source.author ? `, comment by ${d.source.author}` : ''}` : 'pasted text'}: “{d.source.text}”</p>
       <table className="diff small">
         <thead><tr><th /><th>Current</th><th>Proposed</th></tr></thead>
         <tbody>

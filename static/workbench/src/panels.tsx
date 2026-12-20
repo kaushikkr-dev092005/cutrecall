@@ -11,6 +11,7 @@ import {
   describeInstant,
   editKey,
   importBundledTimeline,
+  importSampleRevision,
   importOtio,
   inclusiveLabel,
   linkDelivery,
@@ -205,9 +206,7 @@ export function VerifyPanel({ s, a, deliveryId }: { s: S; a: CampaignAnalysis; d
   const renders = b?.renders ?? [];
   const importCorrected = (file: string) => {
     if (!b) return;
-    const res = importBundledTimeline(b, file);
-    if (!res.ok) return setMsg(res.errors.map((e) => `${e.path}: ${e.message}`).join('; '));
-    s.apply((x) => setDeliveryEdit(loadedKeys.has(editKey(res.root)) ? x : addEdits(x, res.edits), d.delivery.id, res.root), `Import ${file} for ${d.delivery.label}`);
+    s.apply(x => importSampleRevision(x, b, file, d.delivery.id), `Import ${file} for ${d.delivery.label}`);
     setMsg('');
   };
   const onLocalRender = async (f: File | undefined) => {
@@ -506,17 +505,21 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
   const [issueKey, setIssueKey] = useState(c.campaignIssueKey ?? '');
   const [graph, setGraph] = useState<GraphRun | null>(null);
   const [manual, setManual] = useState<Handoff | null>(null);
+  const [review, setReview] = useState<{ previous: string | null; next: string; issueKey: string } | null>(null);
   const [mapKey, setMapKey] = useState('');
   const [mapDel, setMapDel] = useState(c.pendingDeliveries?.[0]?.id ?? c.deliveries[0]?.id ?? '');
+  useEffect(() => { setReview(null); setMapped(''); }, [mapKey, mapDel, s.saved?.revision]);
   const [projects, setProjects] = useState<{ key: string; name: string; issueTypes: { id: string; name: string; required: string[] }[] }[] | null>(null);
   const [proj, setProj] = useState('');
   const [type, setType] = useState('');
+  const [accounts, setAccounts] = useState<Record<string, { accountId: string; displayName: string }[]>>({});
+  const [assignees, setAssignees] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{ proposal: ReturnType<typeof proposeIncident>; revision: number } | null>(null);
   const [result, setResult] = useState<{ results: { role: string; summary: string; outcome: string; key?: string; detail: string }[]; links: { from: string; to: string; outcome: string }[] } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [mapped, setMapped] = useState('');
-  useEffect(() => { setPreview(null); setResult(null); }, [a.campaignDigest, s.saved?.revision, proj, type]);
+  useEffect(() => { setPreview(null); setResult(null); setAccounts({}); setAssignees({}); }, [a.campaignDigest, s.saved?.revision, proj, type]);
   const localProposal = useMemo(() => proposeIncident(c, a, plan, 'local-preview'), [c, a, plan]);
   const run = async <T,>(label: string, f: () => Promise<{ ok: true; data: T } | { ok: false; error: string; code: string }>, then: (d: T) => void) => {
     setBusy(label);
@@ -537,6 +540,8 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
     setErr('Save your changes first: Jira work is created from the saved revision, which the server re-checks.');
     return false;
   };
+  const chosenType = projects?.find(p => p.key === proj)?.issueTypes.find(t => t.id === type);
+  const owners = [...new Set(preview?.proposal.issues.flatMap(i => i.assignee ? [i.assignee.name] : []) ?? [])];
   const currentGraph = graph && issueKey === graph.campaignIssue && graph.revision === s.saved?.revision &&
     graph.comparison.baselineDigest === s.saved.digest &&
     [graph.comparison.baselineDigest, graph.comparison.projectedDigest].includes(a.campaignDigest) ? graph : null;
@@ -550,7 +555,9 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
         setErr('The comparison changed. Read linked work again.');
         return;
       }
-      s.apply(x => projectLinks(x, currentGraph.delta, currentGraph.campaignIssue), `Preview linked work for ${issueKey}`);
+      s.apply(x => projectLinks(x, currentGraph.delta, currentGraph.campaignIssue), `Preview linked work for ${issueKey}`, {
+        reference: currentGraph.reference, decisionDigest: currentGraph.decisionDigest, at: currentGraph.at,
+      });
     });
   };
   const readGraph = async () => {
@@ -589,6 +596,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
           {check && <ul className="small">{Object.entries(check.checks).map(([k, v]) => <li key={k}><strong>{k}</strong> {v.status}: {v.detail}</li>)}</ul>}
 
           {!local && <p className="small muted">An echo tests connectivity only. Read a mapped work item to verify graph data. Review the agent’s answer in Rovo.</p>}
+          {!local && <p className="small">For saved Rovo questions, use campaign <code>{c.id}</code> and revision <b>{s.saved?.revision}</b>.</p>}
           <h3>Check linked deliveries</h3>
           <div className="row">
             <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} disabled={!!busy} onChange={(e) => { setIssueKey(e.target.value.toUpperCase()); setGraph(null); if (!local) setIntegrations({ ...integrations, teamworkGraph: 'unverified' }); }} />
@@ -608,14 +616,16 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
             </select>
             <button
               className="btn"
-              disabled={!!busy || !mapDel || !/^[A-Z][A-Z0-9_]+-\d+$/.test(mapKey)}
+              disabled={!!busy || (!local && s.dirty) || !mapDel || !/^[A-Z][A-Z0-9_]+-\d+$/.test(mapKey)}
               data-testid="manual-link"
               onClick={async () => {
                 setMapped('');
                 if (!local) {
                   setGraph(null);
                   setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
-                  await run('Save mapping', () => backend.call('setMapping', { campaignId: c.id, issueKey: mapKey, deliveryId: mapDel }), () => setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`));
+                  const request = { ...s.target, issueKey: mapKey, deliveryId: mapDel };
+                  await run('Review mapping', () => backend.call<{ previous: string | null; next: string }>('reviewMapping', request),
+                    data => setReview({ ...data, issueKey: mapKey }));
                 } else {
                   const next = linkDelivery(c, mapDel, mapKey, 'manual');
                   const check = compareHandoff(c, next, [{ item: { key: mapKey, ari: '' }, deliveryId: mapDel }]);
@@ -623,9 +633,22 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                 }
               }}
             >
-              {local ? 'Link manually (fallback)' : 'Save mapping'}
+              {local ? 'Link manually (fallback)' : 'Review mapping'}
             </button>
           </div>
+          {review && review.issueKey === mapKey && review.next === mapDel && <div className="banner warn small">
+            <div><strong>{mapKey}</strong> · {review.previous ?? 'Unmapped'} → {review.next}
+              <p>This changes which delivery the Jira release gate checks. A pending delivery stays blocked until linked and saved.</p>
+              <button className="btn" disabled={!!busy || s.dirty} onClick={() => run('Save mapping', () =>
+                backend.call('setMapping', { ...s.target, issueKey: mapKey, deliveryId: mapDel, previous: review.previous }), () => {
+                  setReview(null);
+                  setGraph(null);
+                  setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+                  setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`);
+                })}>Confirm mapping</button>
+              <button className="btn subtle" onClick={() => setReview(null)}>Cancel</button>
+            </div>
+          </div>}
           {mapped && <div className="banner ok small" role="status">{mapped}</div>}
           <p className="small muted">{local ? 'Manual links are labeled as manual. They are not Teamwork Graph results.' : 'A mapping binds the Jira item to this project. A pending delivery needs a graph read and a saved preview before the configured release gate can allow publication.'}</p>
         </div>
@@ -637,36 +660,49 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               <thead><tr><th>Role</th><th>Summary</th><th>Owner</th><th>Links</th></tr></thead>
               <tbody>
                 {(preview?.proposal ?? localProposal).issues.map((i) => (
-                  <tr key={i.idempotencyKey}><td>{i.role}</td><td>{i.summary}</td><td>{i.assignee?.name ?? '—'}</td><td>{i.linkTo.join(', ') || (i.parentRole ? 'recall' : '—')}</td></tr>
+                  <tr key={i.idempotencyKey}><td>{i.role}</td><td>{i.summary}</td><td>{i.assignee?.name ?? '—'}</td><td>{[...(i.parentRole ? ['recall'] : []), ...i.linkTo].join(', ') || '—'}</td></tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="small">Expected writes: {(preview?.proposal ?? localProposal).expectedWrites}. Ownership gaps: {(preview?.proposal ?? localProposal).ownershipGaps.length} (left unassigned, listed in each item).</p>
+          <p className="small">Expected writes: {(preview?.proposal ?? localProposal).expectedWrites}. Unassigned work items: {(preview?.proposal ?? localProposal).issues.filter(i => !i.assignee || !(assignees[i.assignee.name] || i.assignee.accountId)).length}.</p>
           {!local && (
             <>
               <div className="row">
                 <button className="btn" disabled={!!busy} onClick={() => run('List projects', () => backend.call<typeof projects>('listProjects'), (p) => setProjects(p))}>Choose test project…</button>
                 {projects && (
                   <>
-                    <select aria-label="Project" value={proj} onChange={(e) => { setProj(e.target.value); setType(''); }}>
+                    <select disabled={!!busy} aria-label="Project" value={proj} onChange={(e) => { setProj(e.target.value); setType(''); }}>
                       <option value="">Project…</option>
                       {projects.map((p) => <option key={p.key} value={p.key}>{p.key} · {p.name}</option>)}
                     </select>
-                    <select aria-label="Issue type" value={type} onChange={(e) => setType(e.target.value)}>
+                    <select disabled={!!busy} aria-label="Issue type" value={type} onChange={(e) => setType(e.target.value)}>
                       <option value="">Issue type…</option>
                       {projects.find((p) => p.key === proj)?.issueTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                     </select>
                   </>
                 )}
               </div>
+              {chosenType && <p className="small">{proj} · {chosenType.name} · Required fields {chosenType.required.join(', ') || 'none'}</p>}
+              {preview && chosenType && owners.map(name => <div className="row small" key={name}>
+                <span>{name}</span>
+                <button className="btn subtle" disabled={!!busy || !!result} onClick={() => run('Find assignable users', () =>
+                  backend.call<typeof accounts[string]>('assignable', { projectKey: proj, query: name }),
+                  users => setAccounts(prev => ({ ...prev, [name]: users })))}>Find Jira users</button>
+                {accounts[name]?.length === 0 ? <span>No matches · Unassigned</span> :
+                  <select disabled={!!busy || !!result} aria-label={`Jira account for ${name}`} value={assignees[name] ?? ''}
+                    onChange={e => setAssignees({ ...assignees, [name]: e.target.value })}>
+                    <option value="">Unassigned</option>
+                    {accounts[name]?.map(user => <option key={user.accountId} value={user.accountId}>{user.displayName} · {user.accountId.slice(-6)}</option>)}
+                  </select>}
+              </div>)}
               <div className="row" style={{ marginTop: 8 }}>
-                <button className="btn" disabled={!!busy || !s.saved} onClick={async () => { if (await ensureSaved()) run('Server dry run', () => backend.call<{ proposal: ReturnType<typeof proposeIncident>; revision: number }>('previewIncident', { expectedRevision: s.saved!.revision, planOptions: opts }), setPreview); }}>Server dry run</button>
+                <button className="btn" disabled={!!busy || !s.saved || !chosenType} onClick={async () => { if (await ensureSaved()) run('Server dry run', () => backend.call<{ proposal: ReturnType<typeof proposeIncident>; revision: number }>('previewIncident', { ...s.target, planOptions: opts }), setPreview); }}>Server dry run</button>
                 <button
                   className="btn primary"
                   disabled={!!busy || !preview?.proposal.issues.length || !proj || !type || s.dirty || preview.revision !== s.saved?.revision || preview.proposal.incidentRevision !== localProposal.incidentRevision}
                   data-testid="commit-jira"
-                  onClick={() => run('Create Jira work', () => backend.call<NonNullable<typeof result>>('commitIncident', { expectedRevision: preview!.revision, incidentRevision: preview!.proposal.incidentRevision, projectKey: proj, issueTypeId: type, planOptions: opts }), setResult)}
+                  onClick={() => run('Create Jira work', () => backend.call<NonNullable<typeof result>>('commitIncident', { ...s.target, expectedRevision: preview!.revision, incidentRevision: preview!.proposal.incidentRevision, projectKey: proj, issueTypeId: type, assignees, planOptions: opts }), setResult)}
                 >
                   {result ? 'Run again (retry-safe)' : `Confirm: create ${preview?.proposal.issues.length ?? ''} work items in ${proj || '…'}`}
                 </button>
@@ -751,11 +787,28 @@ export function LineagePanel({ a, inspect }: { a: CampaignAnalysis; inspect: (id
 }
 
 /* ------------------------------------------------------------------ Evidence */
-export function EvidencePanel({ s, a, plan, integrations }: { s: S; a: CampaignAnalysis; plan: RepairPlan; integrations: Record<string, Integration> }) {
+export function EvidencePanel({ s, a, plan, integrations, opts }: { opts: PlanOptions; s: S; a: CampaignAnalysis; plan: RepairPlan; integrations: Record<string, Integration> }) {
   const [audit, setAudit] = useState<{ seq: number; at: string; actor: string; action: string; subject: string; hash: string }[] | null>(null);
   const c = s.working!;
+  const [exportDigest, setExportDigest] = useState('');
+  useEffect(() => { setAudit(null); setExportDigest(''); }, [a.campaignDigest, s.saved?.revision]);
   const [auditError, setAuditError] = useState('');
   const ev = useMemo(() => buildEvidence(c, a, plan, { generatedAt: new Date().toISOString(), integrations, simulation: s.dirty, savedRevision: s.saved?.revision }), [c, a, plan, integrations, s.dirty, s.saved?.revision]);
+  async function exportReport(format: 'json' | 'md') {
+    setAuditError('');
+    let report = ev;
+    if (backend.kind === 'forge') {
+      const result = await backend.call<typeof ev>('evidence', {
+        ...s.target, planOptions: opts, ...(s.dirty ? { simulation: c } : {}),
+      });
+      if (!result.ok) { setAuditError(result.error); return; }
+      report = result.data;
+      if (report.json.campaign.digest !== a.campaignDigest) { setAuditError('Campaign changed. Refresh the report.'); return; }
+    }
+    setExportDigest(report.json.reportDigest);
+    if (format === 'json') download(`cutrecall-evidence-${c.id}.json`, JSON.stringify(report.json, null, 2));
+    else download(`cutrecall-evidence-${c.id}.md`, report.markdown, 'text/markdown');
+  }
   return (
     <div className="panel" data-testid="evidence-panel">
       <div className="card report">
@@ -772,10 +825,10 @@ export function EvidencePanel({ s, a, plan, integrations }: { s: S; a: CampaignA
         <p className="small muted">{ev.json.disclaimer}</p>
       </div>
       <div className="row">
-        <button className="btn primary" onClick={() => download(`cutrecall-evidence-${c.id}.json`, JSON.stringify(ev.json, null, 2))} data-testid="download-evidence">Download evidence JSON</button>
-        <button className="btn" onClick={() => download(`cutrecall-evidence-${c.id}.md`, ev.markdown, 'text/markdown')}>Download readable report</button>
-        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail'); setAuditError(r.ok ? '' : r.error); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
-        <span className="small muted">Report digest <span className="tc">{ev.json.reportDigest.slice(0, 16)}</span></span>
+        <button className="btn primary" onClick={() => void exportReport('json')} data-testid="download-evidence">Download evidence JSON</button>
+        <button className="btn" onClick={() => void exportReport('md')}>Download readable report</button>
+        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail', s.target); setAuditError(r.ok ? '' : r.error); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
+        <span className="small muted">{exportDigest ? 'Last download' : 'Preview'} digest <span className="tc">{(exportDigest || ev.json.reportDigest).slice(0, 16)}</span></span>
       </div>
       <Err msg={auditError} />
       <details className="report-source"><summary>View the Markdown report</summary><pre className="small card" style={{ whiteSpace: 'pre-wrap', maxHeight: 360, overflow: 'auto', marginTop: 8 }}>{ev.markdown}</pre></details>

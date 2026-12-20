@@ -86,6 +86,12 @@ export const forgeJira: JiraPort = {
   async assignable(projectKey, query) {
     return json(await api.asUser().requestJira(route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${query}&maxResults=10`), 'Find assignable users');
   },
+  async comment(key, id) {
+    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key) || !/^\d+$/.test(id)) throw new Error('Invalid comment reference');
+    const c = await json<{ id: string; created: string; author?: { displayName?: string }; body?: unknown }>(
+      await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment/${id}`), 'Read comment');
+    return { id: c.id, created: c.created, author: c.author?.displayName ?? 'unknown', text: adfText(c.body) };
+  },
   async comments(key, max) {
     if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new Error('Invalid work item key');
     const n = Math.max(1, Math.min(20, Math.floor(max)));
@@ -196,6 +202,7 @@ export const forgeGraph: GraphPort = {
   async hierarchy(ari, kinds) {
     const items = new Map<string, import('./ports.ts').GraphAnswer['items'][number]>();
     const cursors = new Set<string>();
+    const keysById = new Map<string, string>();
     const errors: string[] = [];
     let after: string | null = null;
     let pages = 0;
@@ -216,9 +223,12 @@ export const forgeGraph: GraphPort = {
           ...(n.status?.statusCategory?.key ? { statusCategory: n.status.statusCategory.key } : {}),
         };
         const earlier = items.get(n.key);
-        if (earlier && (earlier.ari !== item.ari || earlier.statusCategory !== item.statusCategory)) {
+        if (!item.statusCategory || !item.status) errors.push('A work item status was incomplete.');
+        if ((keysById.has(item.ari) && keysById.get(item.ari) !== item.key) ||
+            (earlier && (earlier.ari !== item.ari || earlier.statusCategory !== item.statusCategory || earlier.status !== item.status))) {
           errors.push('A work item changed between pages.');
         }
+        keysById.set(item.ari, item.key);
         items.set(n.key, item);
       }
       if (page.pageInfo?.hasNextPage === false) break;

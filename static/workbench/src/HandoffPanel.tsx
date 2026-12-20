@@ -74,10 +74,10 @@ export function HandoffPanel({ comparison: h, graph, apply, inspect, siteUrl }: 
           </div>
           {d.evidence.map((f, i) => <div className="small" key={i}>
             <div className="tc handoff-range">{f.source} · {f.frames.join(', ')} → output {f.output.join(', ')}</div>
-            {f.why.join(' · ')} · {f.certainty}
+            {f.rule} r{f.revision} · {f.why.join(' · ')} · {f.certainty}
           </div>)}
-          <p className="small">{d.productionOwner && <b>{d.productionOwner} · </b>}{d.next}</p>
-          <small>{d.edit} · {d.render}{graph && !d.category ? ' · Jira completion unknown' : ''}</small>
+          <p className="small">{d.status === 'awaiting-approval' && d.approvalsMissing.length > 0 && <>Pending {d.approvalsMissing.join(', ')} approval. </>}{d.productionOwner && <b>{d.productionOwner} · </b>}{d.next}</p>
+          <small>Scheduled <time dateTime={d.scheduled}>{d.scheduled}</time> · {d.edit} · {d.render}{graph && !d.category ? ' · Jira completion unknown' : ''}</small>
           {inspect && d.output.length > 0 && <div><button className="btn subtle" onClick={() => inspect(d.id)}><ScanLine />Inspect affected frames</button></div>}
         </div>)}
       </div>

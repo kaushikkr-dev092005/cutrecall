@@ -110,11 +110,12 @@ describe('rovoDraftRestriction (Rovo action handler)', () => {
       c.path.startsWith('/rest/api/3/issue/KAN-4/comment')
         ? { status: 200, body: { comments: [{ id: '9', created: 'x', author: { displayName: 'Legal' }, body: 'hold Cam 07 frames 240-252 until 6 pm IST' }] } }
         : { status: 404, body: {} };
-    const out = (await rovoDraftRestriction({ issueKey: 'see the ticket', context: { cloudId: 'c', jira: { issueKey: 'KAN-4' } } }, { principal: { accountId: 'acc-9' } })) as { proposed?: { frames: string }; state?: string; error?: string };
+    const out = (await rovoDraftRestriction({ campaignId: bundle.id, expectedRevision: '1', issueKey: 'see the ticket', context: { cloudId: 'c', jira: { issueKey: 'KAN-4' } } }, { principal: { accountId: 'acc-9' } })) as { proposed?: { frames: string }; state?: string; error?: string };
     expect(out.error).toBeUndefined();
     expect(out.proposed!.frames).toBe('240–252');
     expect(out.state).toBe('ready for the producer to confirm');
-    const drafts = await svc.listDrafts({ kv: forgeKv });
+    responder = () => ({ status: 200, body: { id: '9', created: 'x', author: { displayName: 'Legal' }, body: 'hold Cam 07 frames 240-252 until 6 pm IST' } });
+    const drafts = await svc.listDrafts({ kv: forgeKv, jira: forgeJira }, { ...ctx, accountId: 'acc-9' }, { campaignId: bundle.id, expectedRevision: 1 });
     expect(drafts[0]!.createdBy).toBe('acc-9');
     expect((await svc.currentCampaign({ kv: forgeKv }))!.campaign.restrictions[0]!.span).toEqual({ start: 240, end: 252 });
   });

@@ -44,7 +44,12 @@ Press Ctrl+C in the terminal to stop the demo.
 4. Select Launch film and open Verify & approve.
    Load launch-v2.otio with the old movie. Try approving the stale export.
    Attach launch-v2.mp4, approve, and open Evidence to see the decision.
-5. For the second story, open Harbour Lights and try Generational Recall.
+5. Reload the racing sample. Open Jira & Teamwork Graph and use the
+   manual fallback to link LIV-5 to Teaser. Inspect output frames 40–51.
+   Select Teaser, then Verify & approve. Load teaser-v2.otio, try the old
+   render, then select teaser-v2.mp4. Review the exact match and approve.
+   Launch and short keep their own holds.
+6. Open Harbour Lights and try Generational Recall.
 
 All saved projects stay in the browser. Jira, Teamwork Graph and Rovo are
 disconnected. The project illustrations are separate from the numbered

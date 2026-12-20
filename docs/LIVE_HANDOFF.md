@@ -24,7 +24,7 @@ This guide gives expected results on synthetic footage. Record the actual Jira a
    On a new installation omit `--upgrade`. Review both `read:graph:issue:jira` and `read:graph:issue-status:jira`. The app uses `write:app-data:jira` for its own **Release clearance** field.
 3. Create a campaign task, a teaser task and an unrelated task. This example uses **LIV-1**, **LIV-5** and **LIV-9**. Substitute the keys from your site. Keep the teaser unlinked initially and put it in a status in Jira's **Done** category.
 4. In **Apps → CutRecall**, load the sample launch and use its original saved state. Confirm four deliveries, Camera 07 frames 240–251 and planning mode. If needed, **Reload sample → Save changes… → Confirm save** in the test project. Use a fresh campaign or reuse its existing mapping. Each delivery maps to one work item.
-5. In **Jira & Teamwork Graph**, run **Run live check**. An echo confirms connectivity only. Under **Map a work item to a delivery**, map LIV-5 to **Teaser (not yet in campaign)** and click **Save mapping**. This identifies the cut represented by the Jira issue. Membership comes from the Jira relationship.
+5. In **Jira & Teamwork Graph**, run **Run live check**. An echo confirms connectivity only. Under **Map a work item to a delivery**, map LIV-5 to **Teaser (not yet in campaign)** and click **Review mapping**. Check the previous and proposed delivery, then choose **Confirm mapping**. This identifies the cut represented by the Jira issue. Membership comes from the Jira relationship.
 6. For the optional release test, use the new workflow editor on a test workflow. Under **Validate details**, add **CutRecall release gate** on the transition into **Published**. Keep **Done** separate. Make the transition accessible from the test statuses. Add **Release clearance** to the relevant work type and publish the workflow changes. The graph and Rovo test can run without this configuration.
 
 ## Record the result in about two minutes
@@ -37,6 +37,8 @@ This guide gives expected results on synthetic footage. Record the actual Jira a
 | 55–80 s | Open **Question for Rovo**, then **Ask Rovo to recheck**. Send the prompt if needed. | The question carries a short reference with no answer. Show the coordinator's fresh result and match it to the inspector. |
 | 80–105 s | Move LIV-5 from Done to In Progress in Jira. Keep the workbench unchanged. Ask the coordinator to run **Check handoff** again with the same reference. | The completed-item count falls from one to zero. The footage still violates the rule. If the index lags, wait and recheck. |
 | 105–130 s | Read linked work again, then **Preview on board → Inspect affected frames**. Review and confirm the save. Try moving the teaser to Published if the gate is configured. | The inspector opens at output 40. Jira should refuse the transition with the restricted interval and lift time. A separate unmapped control should pass this validator. |
+| 130–155 s | Stay on the same teaser. In **Verify & approve** load `teaser-v2.otio` while retaining `teaser-v1.mp4`. Try approval, then attach `teaser-v2.mp4`. | The old export fails. The replacement matches all 84 decoded frames and needs picture approval. Save this revision and check Published is still refused. |
+| 155–180 s | Review the replacement, choose **Approve picture**, confirm the save and retry the configured transition. | Only this mapped teaser should pass. Check that launch and short remain held. Record the real Jira result. |
 
 ### Expected evidence
 
@@ -49,10 +51,11 @@ This guide gives expected results on synthetic footage. Record the actual Jira a
 
 Camera 07 frames **240–251** appear at teaser output **40–51**, inclusive. The teaser is scheduled for **17:40 IST** before the **18:00 IST** lift. Ravi Iyer is the sample's assigned editor. The work item status comes from Teamwork Graph. The campaign supplies the owner, media and policy. Effort uses the sample's relative weights and fixed launch times. No time or cost savings have been measured.
 
-The action runs a fresh permission-filtered read of linked and child items. A handoff reference belongs to the checking user and site, expires after 15 minutes and is superseded by a new workbench read. A different saved revision requires a new check. The preview rechecks for changes. Saving and publishing are separate decisions. The gate evaluates saved CutRecall data on a configured Jira transition. It cannot stop an upload to an external video service.
+The action runs a fresh permission-filtered read of linked and child items. A handoff reference belongs to the checking user and site, expires after 15 minutes and is superseded by a new workbench read. A different saved revision requires a new check. Both preview and final confirmation recheck the decision. Before confirming, remove a link or reopen the issue in Jira. After indexing, the save should fail and the revision should stay unchanged. Keep a copy of any unsaved edits and return to the saved cut. Repeat **Read linked work → Preview on board**. On success, record the final graph read time. Jira can change again after the read. Later editorial changes remain in the working copy for separate review. Saving and publishing are separate decisions. The gate evaluates saved CutRecall data on a configured Jira transition. It cannot stop an upload to an external video service.
 
 ## Challenge the result
 
+- For saved-only Rovo tools and drafts, supply the exact campaign ID and revision shown under **Jira & Teamwork Graph**. The live **Check handoff** action still needs only the reference.
 - Link only the unmapped control. It must go to triage. The control should add zero footage holds.
 - After saving the teaser, unlink it in Jira and reread. An absent key can reflect lost access. The saved delivery stays in scope for reconciliation. Restoring a link alone cannot approve a picture.
 - A partial graph, including pagination beyond four pages of 25, must disable the preview. An empty result cannot establish clearance. The UI and Rovo should disclose limited evidence.

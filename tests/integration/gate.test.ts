@@ -82,3 +82,10 @@ describe('Release clearance field', () => {
     await expect(svc.syncClearance(deps, ctx())).rejects.toThrow(/forge install --upgrade/);
   });
 });
+
+it('fails closed when a reverse binding exists but its mapping record is incomplete', async () => {
+  const { deps } = await setup();
+  await deps.kv.delete('mappings:sample-livery-reveal');
+  expect((await svc.gateCheck(deps, ctx(), 'LIV-1')).allow).toBe(false);
+  expect((await svc.gateCheck(deps, ctx(), 'LIV-9')).allow).toBe(true);
+});

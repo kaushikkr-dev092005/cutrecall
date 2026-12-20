@@ -24,6 +24,10 @@ Open [the workbench](http://localhost:4173) and click **Load sample launch**. Pr
 
 Your saved projects stay in this browser. Use the CutRecall logo to return to the project library or use the project selector to switch. **Reload sample** restores the original scenario as a simulation. Saving a revision requires confirmation. Local Jira, Teamwork Graph and Rovo integrations remain disconnected.
 
+To test the teaser without Jira, start on the original rule. In **Jira & Teamwork Graph**, use **Link manually (fallback)** for the pending teaser. Select the teaser, open **Verify & approve**, and load `teaser-v2.otio`. The old movie fails verification. Attach `teaser-v2.mp4`, check all 84 frames, and approve the picture. The launch film and short keep their own holds.
+
+[Implementation and verification record](docs/IMPLEMENTATION.md) covers the feature checklist, known limitations and commands.
+
 PowerShell users with script execution disabled can use `npm.cmd` for each command. See the [judge walkthrough](docs/JUDGE.md) for a full demo.
 
 ### Portable demo
@@ -76,7 +80,7 @@ npm run benchmark          # writes docs/measurements/benchmark.json
 npm run validate:manifest  # manifest against the @forge/manifest JSON schema (offline)
 npm run verify:media       # re-decode sample media with FFmpeg and compare frame hashes (optional)
 npm run verify:kit         # the kit's own Python checker
-npm run verify:otio-export # check 12 exported files with Python and OpenTimelineIO
+npm run verify:otio-export # check 13 exported files with Python and OpenTimelineIO
 npx forge lint             # needs forge login
 ```
 

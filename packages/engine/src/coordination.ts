@@ -87,6 +87,8 @@ export function decideWrite(entry: LedgerEntry | undefined, remoteMatches: reado
   if (entry?.state === 'created' && entry.remoteKey) return { kind: 'skip', remoteKey: entry.remoteKey, why: 'already created by an earlier attempt' };
   if (remoteMatches.length === 1) return { kind: 'adopt', remoteKey: remoteMatches[0]!, why: 'found the work item an interrupted attempt created' };
   if (remoteMatches.length > 1) return { kind: 'manual', why: 'more than one work item carries this token', candidates: remoteMatches };
+  // A search miss may be indexing lag or lost permissions. Only retry a known rejection.
+  if (entry?.state === 'pending') return { kind: 'manual', candidates: [], why: 'Creation is unconfirmed. Wait for indexing or reconcile the token in Jira before retrying' };
   return { kind: 'create' };
 }
 

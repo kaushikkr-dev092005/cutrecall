@@ -9,7 +9,7 @@ async function openCheck(page: Page, enabled: boolean, truncated = false) {
   const comparison = compareHandoff(campaign, projectLinks(campaign, delta, 'LIV-1'), delta.joined);
   const saved = { campaign, revision: 1, digest: campaignDigest(campaign) };
   const run = { campaignIssue: 'LIV-1', returnedKeys: ['LIV-5'], revision: 1, source: 'teamwork-graph',
-    reference: 'AB12CD34EF56', at: '2026-12-20T10:00:00Z', query: 'jiraWorkItemHierarchy', delta, comparison, pages: 1, truncated };
+    reference: 'AB12CD34EF56', decisionDigest: 'reviewed-decision', at: '2026-12-20T10:00:00Z', query: 'jiraWorkItemHierarchy', delta, comparison, pages: 1, truncated };
   await page.addInitScript(({ saved, run, enabled }) => {
     Object.assign(window, { __bridge: { callBridge: async (method: string, request?: { functionKey?: string; payload?: Record<string, unknown> }) => {
       if (method === 'getContext') return { moduleKey: 'cutrecall-workbench', siteUrl: 'https://test.atlassian.net' };
@@ -20,6 +20,11 @@ async function openCheck(page: Page, enabled: boolean, truncated = false) {
         }
         if (request?.functionKey === 'confirmGraphPreview' && request.payload?.['reference'] === run.reference) {
           return { ok: true, data: { digest: run.comparison.projectedDigest } };
+        }
+        if (request?.functionKey === 'saveCampaign') {
+          const payload = request.payload as { campaign: typeof saved.campaign; graphReview: { reference: string; decisionDigest: string } };
+          sessionStorage.setItem('observed-save', JSON.stringify({ ...payload.graphReview, span: payload.campaign.restrictions[0]!.span }));
+          return { ok: true, data: { revision: 2, digest: run.comparison.projectedDigest, graphReadAt: '2026-12-20T10:01:00Z' } };
         }
         if (request?.functionKey === 'platformCheck') return { ok: true, data: { checks: {
           teamworkGraph: { status: 'verified', detail: 'Echo answered' },
@@ -47,6 +52,8 @@ test('simulated bridge opens the agent with a reference only and previews before
   await openCheck(page, true);
   await expect(page.getByRole('heading', { name: 'Jira marks LIV-5 done. 12 frames are still restricted.' })).toBeVisible();
   await expect(page.getByTestId('handoff-item')).toContainText('240–251 → output 40–51');
+  await expect(page.getByTestId('handoff-item')).toContainText('embargo-7 r1');
+  await expect(page.getByTestId('handoff-item')).toContainText('2026-12-20T17:40:00+05:30');
   await expect(page.getByTestId('old-misses')).toContainText('Teaser · output 40–51');
   await expect(page.getByTestId('int-teamworkGraph')).toHaveText('teamworkGraph: verified');
   await expect(page.getByTestId('card-teaser')).toHaveCount(0);
@@ -74,4 +81,25 @@ test('partial graph and disabled Rovo stay explicit on a narrow screen', async (
   await expect(page.getByTestId('handoff')).toContainText('Rovo is disabled');
   expect(await page.evaluate(() => sessionStorage.getItem('observed-chat'))).toBeNull();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('review survives navigation and later edits stay separate from the graph save', async ({ page }) => {
+  await openCheck(page, true);
+  await page.getByTestId('apply-graph').click();
+  await expect(page.getByTestId('card-teaser')).toBeVisible();
+  await page.getByTestId('tab-timeline').click();
+  await page.getByTestId('plus-one').click();
+  await page.getByTestId('save').click();
+  await expect(page.getByRole('dialog')).toContainText('AB12CD34EF56');
+  await expect(page.getByRole('dialog')).toContainText('later edits will stay unsaved');
+  await page.getByRole('button', { name: 'Confirm save' }).click();
+  await expect(page.getByText(/Saved r2 with Jira links checked at 2026-12-20T10:01:00Z/)).toBeVisible();
+  expect(JSON.parse((await page.evaluate(() => sessionStorage.getItem('observed-save'))) ?? '{}')).toEqual({
+    reference: 'AB12CD34EF56', decisionDigest: 'reviewed-decision', span: { start: 240, end: 252 },
+  });
+  await expect(page.getByTestId('card-bumper')).toHaveAttribute('data-status', 'hold');
+  await expect(page.getByTestId('save')).toBeEnabled();
+  await page.getByTestId('reset-saved').click();
+  await expect(page.getByTestId('card-teaser')).toBeVisible();
+  await expect(page.getByTestId('save')).toBeDisabled();
 });

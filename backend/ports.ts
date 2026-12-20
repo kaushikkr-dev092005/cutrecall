@@ -34,6 +34,7 @@ export interface JiraPort {
   assignable(projectKey: string, query: string): Promise<{ accountId: string; displayName: string }[]>;
   /** Latest comments on a work item as plain text, newest first. Runs as the user. */
   comments(key: string, max: number): Promise<JiraComment[]>;
+  comment(key: string, id: string): Promise<JiraComment>;
   /** Write CutRecall's own read-only "Release clearance" field. Runs as the app, which owns the field. */
   setReleaseClearance(updates: readonly { issueId: string; value: string }[]): Promise<{ fieldId: string }>;
 }

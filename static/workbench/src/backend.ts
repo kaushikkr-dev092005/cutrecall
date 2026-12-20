@@ -2,16 +2,19 @@
  * Backend adapter. Inside Jira it calls Forge resolvers through @forge/bridge. Outside Jira it is a
  * clearly labeled local preview: browser storage only, and every Atlassian integration is disconnected.
  */
+import type { GraphReview } from '../../../backend/service.ts';
 import { campaignDigest, type Campaign } from '@cutrecall/engine';
 
 export type Integration = 'verified' | 'unverified' | 'disconnected' | 'failed';
 export type Out<T> = { ok: true; data: T } | { ok: false; error: string; code: string };
 
+type SaveResult = { revision: number; digest: string; graphReadAt?: string; clearance?: { error?: string } };
+
 export interface Backend {
   readonly kind: 'forge' | 'local';
   context(): Promise<{ moduleKey?: string; issueKey?: string; siteUrl?: string }>;
   getState(openId?: string): Promise<Out<{ campaign: Campaign; revision: number; digest: string } | null>>;
-  save(campaign: Campaign, expectedRevision: number | null, action: string): Promise<Out<{ revision: number; digest: string }>>;
+  save(campaign: Campaign, expectedRevision: number | null, action: string, graphReview?: GraphReview): Promise<Out<SaveResult>>;
   call<T>(fn: string, payload?: Record<string, unknown>): Promise<Out<T>>;
 }
 
@@ -41,8 +44,8 @@ class ForgeBackend implements Backend {
   getState(openId?: string) {
     return this.call<{ campaign: Campaign; revision: number; digest: string } | null>('getState', { openId });
   }
-  save(campaign: Campaign, expectedRevision: number | null, action: string) {
-    return this.call<{ revision: number; digest: string }>('saveCampaign', { campaign, expectedRevision, action });
+  save(campaign: Campaign, expectedRevision: number | null, action: string, graphReview?: GraphReview) {
+    return this.call<SaveResult>('saveCampaign', { campaign, expectedRevision, action, graphReview });
   }
 }
 
@@ -86,7 +89,7 @@ class LocalBackend implements Backend {
       return { ok: false, error: 'Cannot read saved projects. Check browser storage and reload.', code: 'unavailable' };
     }
   }
-  async save(campaign: Campaign, expectedRevision: number | null, _action: string): Promise<Out<{ revision: number; digest: string }>> {
+  async save(campaign: Campaign, expectedRevision: number | null, _action: string): Promise<Out<SaveResult>> {
     try {
       return await withProjectLock<Out<{ revision: number; digest: string }>>(() => {
         const current = decodeProject(localStorage.getItem(KEY));

@@ -72,21 +72,15 @@ resolver.define('platformCheck', async ({ context }) =>
   }),
 );
 
-resolver.define('getState', async ({ payload }) =>
-  wrap(async () => {
-    const id = (payload as { openId?: string } | undefined)?.openId;
-    if (id && !/^[A-Za-z0-9_.-]{1,64}$/.test(id)) throw new UserError('Invalid project ID');
-    const s = id ? await svc.loadCampaign(deps, id) : await svc.currentCampaign(deps);
-    if (id && s) await forgeKv.set('campaign:current', id);
-    return s ? { campaign: s.campaign, revision: s.revision, digest: s.digest } : null;
-  }),
+resolver.define('getState', async ({ payload, context }) =>
+  wrap(() => svc.openCampaign(deps, ctxOf(context as ForgeContext), (payload as { openId?: string })?.openId)),
 );
 
 resolver.define('saveCampaign', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { campaign: unknown; expectedRevision: number | null; action?: string };
+    const p = payload as { campaign: unknown; expectedRevision: number | null; action?: string; graphReview?: svc.GraphReview };
     const ctx = ctxOf(context as ForgeContext);
-    const saved = await svc.saveCampaign(deps, ctx, p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80));
+    const saved = await svc.saveReviewedCampaign(deps, ctx, p.campaign, p.expectedRevision ?? null, String(p.action ?? 'save').slice(0, 80), p.graphReview);
     // Keep the Release clearance field in step with the saved revision. Best effort: the save already committed.
     let clearance: svc.ClearanceSync | { error: string };
     try {
@@ -100,18 +94,19 @@ resolver.define('saveCampaign', async ({ payload, context }) =>
 
 resolver.define('draftFromMessage', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { issueKey?: string; text?: string };
-    return svc.draftFromMessage(deps, ctxOf(context as ForgeContext), { ...(p.issueKey ? { issueKey: String(p.issueKey) } : {}), ...(p.text ? { text: String(p.text) } : {}), via: 'workbench' });
+    const p = payload as svc.SavedTarget & { issueKey?: string; text?: string };
+    return svc.draftFromMessage(deps, ctxOf(context as ForgeContext), { campaignId: p.campaignId, expectedRevision: p.expectedRevision, digest: p.digest, ...(p.issueKey ? { issueKey: String(p.issueKey) } : {}), ...(p.text ? { text: String(p.text) } : {}), via: 'workbench' });
   }),
 );
 
-resolver.define('listDrafts', async () => wrap(() => svc.listDrafts(deps)));
+resolver.define('listDrafts', async ({ payload, context }) =>
+  wrap(() => svc.listDrafts(deps, ctxOf(context as ForgeContext), payload as unknown as svc.SavedTarget)));
 
 resolver.define('setDraftState', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { id?: string; state?: string };
+    const p = payload as svc.SavedTarget & { id?: string; state?: string };
     if (p.state !== 'applied' && p.state !== 'dismissed') throw new UserError('state must be applied or dismissed');
-    return svc.setDraftState(deps, ctxOf(context as ForgeContext), String(p.id ?? ''), p.state);
+    return svc.setDraftState(deps, ctxOf(context as ForgeContext), p, String(p.id ?? ''), p.state);
   }),
 );
 
@@ -125,8 +120,8 @@ resolver.define('listProjects', async () => wrap(() => forgeJira.projects()));
 
 resolver.define('previewIncident', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { expectedRevision: number; planOptions?: object };
-    return svc.previewIncident(deps, ctxOf(context as ForgeContext), p.expectedRevision, p.planOptions ?? {});
+    const p = payload as svc.SavedTarget & { planOptions?: object };
+    return svc.previewIncident(deps, ctxOf(context as ForgeContext), p, p.planOptions ?? {});
   }),
 );
 
@@ -150,11 +145,17 @@ resolver.define('confirmGraphPreview', async ({ payload, context }) => wrap(asyn
   return { digest: check.run.comparison.projectedDigest };
 }));
 
-resolver.define('setMapping', async ({ payload }) =>
+type MappingRequest = svc.SavedTarget & { issueKey: string; deliveryId: string; previous?: string | null };
+resolver.define('reviewMapping', async ({ payload, context }) =>
+  wrap(() => svc.reviewMapping(deps, ctxOf(context as ForgeContext), payload as unknown as MappingRequest)));
+
+resolver.define('setMapping', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { campaignId: string; issueKey: string; deliveryId?: string };
-    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(p.issueKey) || !(await forgeJira.issue(p.issueKey))) throw new UserError('Enter a visible delivery work item key.');
-    return svc.setMapping(deps, p.campaignId, { issueKey: p.issueKey, ...(p.deliveryId ? { deliveryId: p.deliveryId } : {}), source: 'manual' });
+    const p = payload as unknown as MappingRequest;
+    const ctx = ctxOf(context as ForgeContext);
+    await svc.reviewMapping(deps, ctx, p);
+    await svc.setMapping(deps, p.campaignId, { issueKey: p.issueKey, deliveryId: p.deliveryId, source: 'manual' }, p.previous);
+    return { issueKey: p.issueKey, deliveryId: p.deliveryId };
   }),
 );
 
@@ -165,53 +166,58 @@ resolver.define('assignable', async ({ payload }) =>
   }),
 );
 
-resolver.define('evidence', async ({ payload, context }) => wrap(() => svc.evidence(deps, ctxOf(context as ForgeContext), (payload as { integrations?: Record<string, 'verified'> }).integrations ?? {})));
+resolver.define('evidence', async ({ payload, context }) => wrap(() => {
+  const p = payload as svc.SavedTarget & { planOptions?: object; simulation?: unknown };
+  return svc.evidence(deps, ctxOf(context as ForgeContext), p, p.planOptions, p.simulation);
+}));
 
-resolver.define('auditTrail', async () =>
-  wrap(async () => {
-    const s = await svc.currentCampaign(deps);
-    return s ? svc.auditTrail(deps, s.campaign.id) : [];
-  }),
-);
+resolver.define('auditTrail', async ({ payload, context }) =>
+  wrap(() => svc.visibleAudit(deps, ctxOf(context as ForgeContext), payload as unknown as svc.SavedTarget)));
 
 resolver.define('issueContext', async ({ context }) =>
   wrap(async () => {
     const key = (context as ForgeContext).extension?.issue?.key;
     if (!key) throw new UserError('No work item in context');
-    return { issueKey: key, ...(await svc.issueContext(deps, key)) };
+    return { issueKey: key, ...(await svc.issueContext(deps, key, ctxOf(context as ForgeContext))) };
   }),
 );
 
 export const handler = resolver.getDefinitions();
 export { handler as resolver };
 
-async function withCampaign<T>(f: (c: NonNullable<Awaited<ReturnType<typeof svc.currentCampaign>>>) => T) {
-  const s = await svc.currentCampaign(deps);
-  if (!s) return { error: 'No CutRecall campaign is saved on this site yet. Open Apps → CutRecall and load the sample or import timelines.' };
-  return f(s);
+// Saved-only tools have a different contract from the reference-only live recheck.
+type SavedAction = { campaignId?: string; expectedRevision?: string | number };
+async function withCampaign<T>(input: SavedAction, context: ForgeContext | undefined,
+  f: (s: Awaited<ReturnType<typeof svc.requireCampaign>>, ctx: Ctx, target: svc.SavedTarget) => T) {
+  try {
+    const accountId = context?.principal?.accountId ?? context?.accountId ?? (await forgeJira.myself()).accountId;
+    if (!accountId) return { error: 'No signed-in user; drafts must be attributable.' };
+    const ctx = ctxOf({ ...context, accountId });
+    const target = { campaignId: String(input?.campaignId ?? ''), expectedRevision: Number(input?.expectedRevision) };
+    const s = await svc.requireCampaign(deps, ctx, target);
+    return await f(s, ctx, { ...target, digest: s.digest });
+  } catch (e) {
+    return { error: e instanceof UserError || e instanceof ConflictError ? e.message : 'Could not read this campaign as you. Check access in CutRecall.' };
+  }
 }
 
-export const rovoTraceExposure = async (payload: { restrictionId?: string }) => withCampaign((s) => rovo.traceExposure(s.campaign, s.revision, payload?.restrictionId || undefined));
-export const rovoExplainDelivery = async (payload: { delivery?: string }) => withCampaign((s) => rovo.explainDelivery(s.campaign, s.revision, String(payload?.delivery ?? '')));
-export const rovoPreviewRepair = async (payload: { mode?: string }) => withCampaign((s) => rovo.previewRepair(s.campaign, s.revision, payload?.mode));
-/** Rovo action (CREATE): draft a restriction from a Jira comment or pasted text. Saves a draft only. */
-export const rovoDraftRestriction = async (payload: { issueKey?: string; text?: string; context?: { cloudId?: string; jira?: { issueKey?: string | number } } }, context?: { principal?: { accountId?: string }; accountId?: string }) => {
-  try {
-    // The user's accountId comes from the invocation context, never from LLM-supplied inputs.
-    const accountId = context?.principal?.accountId ?? context?.accountId;
-    if (!accountId) return { error: 'No signed-in user; drafts must be attributable.' };
-    const ctx: Ctx = { accountId, cloudId: payload?.context?.cloudId ?? '', installation: payload?.context?.cloudId ?? 'unknown', now: () => new Date().toISOString(), correlationId: Math.random().toString(36).slice(2, 12) };
-    const fromInput = typeof payload?.issueKey === 'string' && /^[A-Z][A-Z0-9_]+-\d+$/.test(payload.issueKey.trim().toUpperCase()) ? payload.issueKey : undefined;
-    const fromView = payload?.context?.jira?.issueKey !== undefined ? String(payload.context.jira.issueKey) : undefined;
-    const issueKey = fromInput ?? fromView;
-    const stored = await svc.draftFromMessage(deps, ctx, { ...(issueKey ? { issueKey } : {}), ...(payload?.text ? { text: payload.text } : {}), via: 'rovo' });
-    const s = await svc.currentCampaign(deps);
-    return s ? rovo.describeDraft(s.campaign, s.revision, stored) : { error: 'No campaign saved.' };
-  } catch (e) {
-    return { error: (e as Error).message };
-  }
-};
-export const rovoListPendingEvidence = async (payload: { delivery?: string }) => withCampaign((s) => rovo.listPendingEvidence(s.campaign, s.revision, payload?.delivery || undefined));
+export const rovoTraceExposure = async (p: SavedAction & { restrictionId?: string }, ctx?: ForgeContext) =>
+  withCampaign(p, ctx, s => rovo.traceExposure(s.campaign, s.revision, p.restrictionId || undefined));
+export const rovoExplainDelivery = async (p: SavedAction & { delivery?: string }, ctx?: ForgeContext) =>
+  withCampaign(p, ctx, s => rovo.explainDelivery(s.campaign, s.revision, String(p.delivery ?? '')));
+export const rovoPreviewRepair = async (p: SavedAction & { mode?: string }, ctx?: ForgeContext) =>
+  withCampaign(p, ctx, s => rovo.previewRepair(s.campaign, s.revision, p.mode));
+export const rovoListPendingEvidence = async (p: SavedAction & { delivery?: string }, ctx?: ForgeContext) =>
+  withCampaign(p, ctx, s => rovo.listPendingEvidence(s.campaign, s.revision, p.delivery || undefined));
+
+export const rovoDraftRestriction = async (p: SavedAction & { issueKey?: string; text?: string; context?: ForgeContext & { jira?: { issueKey?: string | number } } }, context?: ForgeContext) =>
+  withCampaign(p, context, async (s, ctx, target) => {
+    const key = p.issueKey?.trim().toUpperCase();
+    const issueKey = key && /^[A-Z][A-Z0-9_]+-\d+$/.test(key) ? key : p.context?.jira?.issueKey;
+    const stored = await svc.draftFromMessage(deps, ctx, { ...target,
+      ...(issueKey && !p.text ? { issueKey: String(issueKey) } : {}), ...(p.text ? { text: p.text } : {}), via: 'rovo' });
+    return rovo.describeDraft(s.campaign, s.revision, stored);
+  });
 
 /** Rovo passes user identity separately from model-supplied action inputs. */
 export const rovoCheckHandoff = async (payload: { reference?: string }, context: ForgeContext = {}) => {

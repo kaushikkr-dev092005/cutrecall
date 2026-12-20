@@ -83,6 +83,9 @@ Objective: `Σ edit cost + w_export · |∪ re-exports| + w_review · |∪ revie
 
 | Key | Value |
 |---|---|
+| `selection:{viewer}` | authenticated viewer’s last open project |
+| `drafts:{id}:{viewer}` | private drafts, checked against current Jira comment access |
+| `destination:{id}:{incidentRevision}` | project and type bound to an incident retry |
 | `campaign:{id}:head` | revision, digest, chunk count, report hashes |
 | `campaign:{id}:r{n}:c{i}` | immutable campaign JSON chunks (≤ 180 KB each) |
 | `campaign:{id}:r{n}:lock` | set-if-absent guard, so two writers cannot both commit revision n |
@@ -102,7 +105,7 @@ Each proposed item has an idempotency key `sha256(installation, campaign, incide
 1. A ledger entry in state `created` means skip.
 2. A `set-if-absent` lock serializes competing commits.
 3. If an earlier attempt left the entry `pending` (for example a timeout after the request was sent), search Jira for the token, retrying while the index catches up, and adopt the found item instead of writing again. More than one match goes to manual reconciliation.
-4. Otherwise create, then mark `created`. Failures stay `pending` for the next attempt.
+4. If the token is still absent after an uncertain request, stop for reconciliation. A subsequent retry can adopt the original issue once it appears. Confirmed Jira rejections can be retried. A changed project or work type cannot redirect the original incident.
 
 Links are written once per pair. Contract tests cover double commits, concurrent commits, a timeout after a successful create with a lagging search index, a real failure followed by retry, a stale dry run, and a denied project.
 
@@ -110,9 +113,9 @@ Links are written once per pair. Contract tests cover double commits, concurrent
 
 The workbench reads the root issue as the current user, then calls `api.asUser().requestTeamworkGraph` with `jiraWorkItemHierarchy`, the root issue ARI and kinds LINKED and CHILD. It requests the issue ID, key, status and status category using the issue and issue-status scopes. It follows up to four pages of 25 nodes. A failed read leaves prior state alone. Partial reads cannot imply a removal or be applied. A missing visible link to a saved delivery requires reconciliation.
 
-`compareHandoff` runs the original plan against the expanded set of deliveries and solves again using saved weights and fixed launch times. Each mapped Jira status is compared to the engine result. The graph supplies related Jira work, while CutRecall traces the frames. The browser offers a preview after a server-side recheck and requires a separate save.
+`compareHandoff` runs the original plan against the expanded set of deliveries and solves again using saved weights and fixed launch times. Each mapped Jira status is compared to the engine result. The graph supplies related Jira work, while CutRecall traces the frames. The browser offers a preview after a server-side recheck and requires a separate save. At confirmation, the server repeats the read, checks the viewer, reference, age, revision and decision digest, and reconstructs the projection. It rejects other changes to the proposed revision. Later edits on the board remain unsaved. Jira and Forge KVS do not share a transaction.
 
-The reference in the Rovo prompt points to the viewer's most recent workbench check. The GET action uses the saved campaign ID, revision, digest and site context and reads Jira and Teamwork Graph again. The reference expires after 15 minutes. A changed read is reported and invalidates preview. The four other GET actions use the saved campaign. CREATE stores an embargo draft for human review.
+The reference in the Rovo prompt points to the viewer's most recent workbench check. The GET action uses the saved campaign ID, revision, digest and site context and reads Jira and Teamwork Graph again. The reference expires after 15 minutes. A changed read is reported and invalidates preview. The other four GET actions and the CREATE draft action require the campaign ID and saved revision. The workbench also sends the expected digest. The viewer’s selection is used only to resume the workbench. Signed-in users can share sample campaigns inside an installation. Saved Jira links and referenced comments require current visibility. A real project without a root is restricted to the saved author. An old shared draft list is filtered by creator before migration. Recheck saved comments on access and withhold a changed or hidden instruction. An old mapping without a reverse binding needs review and reconfirmation.
 
 The workflow validator loads saved data for the mapped issue. For older mappings without a reverse lookup, save the mapping again to bind the project. The Jira custom field is a best-effort display of saved state. The validator evaluates the saved project directly.
 
