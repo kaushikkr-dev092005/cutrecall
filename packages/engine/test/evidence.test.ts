@@ -94,12 +94,15 @@ describe('buildEvidence', () => {
     expect(report().json.repair).toBeUndefined();
   });
 
-  // An infeasible plan has cost Infinity, which canonicalJson refuses, so the whole report throws.
-  // evidence.ts is outside this lane; recorded here for its owner.
-  it.fails('builds a report even when the repair plan is infeasible', () => {
+  // An infeasible plan has cost Infinity, which canonical JSON refuses; the report must carry null instead of throwing.
+  it('builds a report even when the repair plan is infeasible', () => {
     const c = camp();
     const plan = planRepairs(c);
     expect(plan.solve.status).toBe('infeasible');
     expect(() => buildEvidence(c, analyzeCampaign(c), plan, { generatedAt: GEN })).not.toThrow();
+    const out = buildEvidence(c, analyzeCampaign(c), plan, { generatedAt: GEN });
+    expect(out.json.repair).toMatchObject({ status: 'infeasible', cost: null, lowerBound: null });
+    expect(out.markdown).toContain('No plan covers every hold');
+    expect(JSON.parse(JSON.stringify(out.json)).reportDigest).toBe(out.json.reportDigest);
   });
 });

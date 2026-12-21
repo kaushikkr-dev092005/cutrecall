@@ -19,9 +19,7 @@ describe('campaign ops are pure', () => {
     expect(() => setRestrictionLift(camp(), 'r', 'not a time')).toThrow();
   });
 
-  // setRestrictionSpan throws for an unknown id; setRestrictionLift silently returns an unchanged campaign
-  // (ops.ts is outside this lane, so the inconsistency is recorded here rather than fixed).
-  it.fails('setRestrictionLift refuses an unknown restriction like setRestrictionSpan does', () => {
+  it('setRestrictionLift refuses an unknown restriction like setRestrictionSpan does', () => {
     expect(() => setRestrictionLift(camp(), 'missing', '2026-06-01T09:00:00Z')).toThrow();
   });
 
