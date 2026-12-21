@@ -57,6 +57,26 @@ class ImportError extends Error {
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+/** Own-property read: a key taken from the file can never reach Object.prototype. */
+const ownGet = (o: object, k: string): unknown => (hasOwn(o, k) ? (o as Obj)[k] : undefined);
+
+/** True only for a complete ChildRef of one of the four known kinds. */
+function isChildRef(v: unknown): v is ChildRef {
+  if (!isObj(v)) return false;
+  const nonEmpty = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+  switch (v['kind']) {
+    case 'asset':
+    case 'edit':
+      return nonEmpty(v['id']) && typeof v['revision'] === 'number' && Number.isSafeInteger(v['revision']) && v['revision'] >= 1;
+    case 'artifact':
+      return nonEmpty(v['sha256']);
+    case 'unresolved':
+      return typeof v['ref'] === 'string' && (v['hint'] === undefined || typeof v['hint'] === 'string');
+    default:
+      return false;
+  }
+}
 
 function schemaOf(o: Obj): [string, number] {
   const s = o['OTIO_SCHEMA'];
@@ -74,7 +94,9 @@ interface Ctx {
   readonly revision: number;
   readonly sourceDigest: string;
   items: number;
-  readonly summary: { clips: number; gaps: number; transitions: number; nestedStacks: number; effects: Record<string, number>; unresolved: number; disabled: number; tracks: number };
+  /** Effect-name counters live in a Map so a name such as "constructor" is just a key. */
+  readonly effectCounts: Map<string, number>;
+  readonly summary: { clips: number; gaps: number; transitions: number; nestedStacks: number; unresolved: number; disabled: number; tracks: number };
 }
 
 function fail(path: string, code: string, message: string): never {
@@ -154,7 +176,8 @@ export function importOtio(text: string, opts: OtioImportOptions = {}): ImportRe
       revision: opts.revision ?? (typeof cr['version'] === 'number' ? (cr['version'] as number) : 1),
       sourceDigest: sha256Text(text),
       items: 0,
-      summary: { clips: 0, gaps: 0, transitions: 0, nestedStacks: 0, effects: {}, unresolved: 0, disabled: 0, tracks: 0 },
+      effectCounts: new Map(),
+      summary: { clips: 0, gaps: 0, transitions: 0, nestedStacks: 0, unresolved: 0, disabled: 0, tracks: 0 },
     };
     const root = buildStack(ctx, tracks, 'tracks', ctx.rootId, opts.label ?? name, 0, true, 'otio');
     const errors = warnings.filter((w) => w.severity === 'error');
@@ -164,7 +187,7 @@ export function importOtio(text: string, opts: OtioImportOptions = {}): ImportRe
       root,
       edits: ctx.edits,
       warnings,
-      summary: { rate: ratStr(rate), duration: root.duration, ...ctx.summary, startTimecodeFrames: startTc },
+      summary: { rate: ratStr(rate), duration: root.duration, ...ctx.summary, effects: Object.fromEntries(ctx.effectCounts), startTimecodeFrames: startTc },
     };
   } catch (e) {
     if (e instanceof ImportError) return { ok: false, errors: [e.warning], warnings };
@@ -396,7 +419,8 @@ function buildClip(ctx: Ctx, c: Obj, path: string, editId: string, tref: TrackRe
   if (isObj(c['media_references'])) {
     const key = typeof c['active_media_reference_key'] === 'string' ? (c['active_media_reference_key'] as string) : 'DEFAULT_MEDIA';
     const refs = c['media_references'] as Obj;
-    if (isObj(refs[key])) ref = refs[key] as Obj;
+    const active = ownGet(refs, key);
+    if (isObj(active)) ref = active;
     refPath = `${path}.media_references.${key}`;
   } else if (isObj(c['media_reference'])) ref = c['media_reference'] as Obj;
   const refMeta = ref && isObj(ref['metadata']) ? (ref['metadata'] as Obj) : {};
@@ -454,11 +478,12 @@ function buildClip(ctx: Ctx, c: Obj, path: string, editId: string, tref: TrackRe
 
 function identify(ctx: Ctx, info: MediaRefInfo): ChildRef {
   for (const key of [info.targetUrl, info.clipName].filter((k): k is string => !!k)) {
-    const c = ctx.opts.confirmed?.[key];
-    if (c) return c;
+    const confirmed = ctx.opts.confirmed;
+    const c = confirmed && typeof confirmed === 'object' ? ownGet(confirmed, key) : undefined;
+    if (isChildRef(c)) return c;
   }
   const ext = ctx.opts.resolve?.(info);
-  if (ext) return ext;
+  if (isChildRef(ext)) return ext;
   // Optional explicit identity, written by CutRecall exports. Ordinary OTIO files work without it.
   const cr = isObj(info.metadata['cutrecall']) ? (info.metadata['cutrecall'] as Obj) : {};
   if (typeof cr['artifactSha256'] === 'string') return { kind: 'artifact', sha256: cr['artifactSha256'] as string };
@@ -479,7 +504,7 @@ function timeMapping(ctx: Ctx, item: Obj, path: string, start: Rational, rateRat
     const [s] = schemaOf(e);
     // Generic Effect.1 objects carry their meaning in effect_name.
     const name = s && s !== 'Effect' ? s : String(e['effect_name'] ?? 'effect');
-    ctx.summary.effects[name] = (ctx.summary.effects[name] ?? 0) + 1;
+    ctx.effectCounts.set(name, (ctx.effectCounts.get(name) ?? 0) + 1);
     const ep = `${path}.effects[${ei}]`;
     if (EFFECT_FREEZE.has(s)) freeze = true;
     else if (s === 'LinearTimeWarp') {

@@ -144,12 +144,25 @@ export function chainEvent(prev: AuditEvent | undefined, e: Omit<AuditEvent, 'se
   return { ...body, hash: sha256Text(canonicalJson(body)) };
 }
 
+/**
+ * Verify a hash chain, or a window of one. The backend returns only the most recent events, so a
+ * window whose first event has seq > 1 is anchored on that event's own `prev`; its hash and every
+ * later link are still checked. A chain that claims to start at seq 1 must start from the zero hash.
+ * A window proves internal consistency only: it cannot show that events before it are unaltered.
+ */
 export function verifyChain(events: readonly AuditEvent[]): { ok: boolean; brokenAt?: number } {
-  let prev = '0'.repeat(64);
+  const genesis = '0'.repeat(64);
+  let prev: string | undefined;
+  let seq: number | undefined;
   for (const ev of events) {
     const { hash, ...body } = ev;
-    if (ev.prev !== prev || sha256Text(canonicalJson(body)) !== hash) return { ok: false, brokenAt: ev.seq };
+    if (!Number.isSafeInteger(ev.seq) || ev.seq < 1) return { ok: false, brokenAt: ev.seq };
+    if (prev === undefined) {
+      if (ev.seq === 1 && ev.prev !== genesis) return { ok: false, brokenAt: ev.seq };
+    } else if (ev.prev !== prev || ev.seq !== (seq as number) + 1) return { ok: false, brokenAt: ev.seq };
+    if (typeof ev.prev !== 'string' || sha256Text(canonicalJson(body)) !== hash) return { ok: false, brokenAt: ev.seq };
     prev = hash;
+    seq = ev.seq;
   }
   return { ok: true };
 }

@@ -1,4 +1,4 @@
-import { analyzeCampaign, type CampaignAnalysis, type Finding } from './analysis.ts';
+import { analyzeCampaign, campaignDigest, type CampaignAnalysis, type Finding } from './analysis.ts';
 import { CampaignIndex } from './graph.ts';
 import { traceEdit } from './exposure.ts';
 import { childRangeOf } from './mapping.ts';
@@ -291,10 +291,9 @@ function edgeTrim(p: Placement, restricted: readonly Span[]): { head: number; ta
   const hits = union(restricted.map((s) => intersect(s, range)).filter((s): s is Span => !!s));
   if (hits.length !== 1) return null;
   const h = hits[0]!;
-  const len = range.end - range.start;
   if (h.start === range.start && h.end < range.end) return { head: h.end - range.start, tail: 0 };
   if (h.end === range.end && h.start > range.start) return { head: 0, tail: range.end - h.start };
-  return len ? null : null;
+  return null;
 }
 
 /** Apply changes to an immutable copy. Changed edits and all their ancestors get new derived revisions. */
@@ -416,9 +415,20 @@ function slipMapping(m: Mapping, by: number): Mapping {
   }
 }
 
+const COST_FIELDS = ['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport', 'review', 'maxSlipFrames'] as const;
+
+/** The solver's bounds assume finite, non-negative costs, so the merged model is checked before solving. */
+function assertCostModel(m: CostModel): void {
+  for (const k of COST_FIELDS) {
+    const v = m[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new RangeError(`Cost "${k}" must be a finite number >= 0, got ${String(v)}`);
+  }
+}
+
 export function planRepairs(c: Campaign, opts: PlanOptions = {}, before?: CampaignAnalysis): RepairPlan {
-  const a = before ?? analyzeCampaign(c);
   const costModel: CostModel = { ...c.costModel, ...opts.costs };
+  assertCostModel(costModel);
+  const a = before ?? analyzeCampaign(c);
   const mode = opts.mode ?? 'preserve-launch';
   const reqs = requirementsOf(a);
   const { candidates, unsupported } = generateCandidates(c, a, opts);
@@ -426,7 +436,7 @@ export function planRepairs(c: Campaign, opts: PlanOptions = {}, before?: Campai
   const solve = solveCover(reqs.map((r) => r.id), candidates, solveOpts);
   const chosen = candidates.filter((x) => solve.chosen.includes(x.id));
   const plan: RepairPlan = {
-    inputDigest: digestOf({ c, opts }),
+    inputDigest: digestOf({ campaign: campaignDigest(c), opts }),
     mode,
     costModel,
     requirements: reqs.map((f) => ({ id: f.id, deliveryId: f.deliveryId, label: `${f.deliveryId} output ${f.outputSpans.map(inclusiveLabel).join(', ')}` })),

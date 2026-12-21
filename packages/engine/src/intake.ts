@@ -124,6 +124,31 @@ function findTime(text: string): TimeHit | null {
   return null;
 }
 
+/**
+ * Wording that releases or clears footage instead of restricting it. Matching is deliberately wide:
+ * a false match costs one confirmation question, a miss would extend a restriction the author meant to drop.
+ */
+const NEGATE = String.raw`(?:do\s*not|don'?t|does\s*not|doesn'?t|should\s*not|shouldn'?t|must\s*not|mustn'?t|need\s*not|needn'?t|no\s+need\s+to|not)`;
+const RELEASE = new RegExp(
+  [
+    String.raw`\bclear(?:ed|ance)?\b`,
+    String.raw`\bapproved?\s+(?:for|to)\s+(?:release|publish|publication|use|air|run)\w*`,
+    String.raw`\bun(?:restricted|embargoed|blocked)\b`,
+    String.raw`\bno\s+longer\s+(?:restricted|embargoed|held|blocked|needs?|required|applies|apply|under)\b`,
+    String.raw`\bno\s+(?:further\s+|more\s+)?(?:restrictions?|embargoes|embargos?|holds?|bans?)\b`,
+    String.raw`\b${NEGATE}\s+(?:to\s+)?(?:be\s+)?(?:restrict(?:ed)?|embargo(?:ed)?|held?|hold|block(?:ed)?|pull(?:ed)?|withh[eo]ld|withheld)\b`,
+    String.raw`\blift(?:ed|ing)?\s+(?:the\s+|this\s+|that\s+|all\s+)?(?:hold|restriction|embargo|ban|block)s?\b`,
+    String.raw`\b(?:remov|releas|drop|end|cancel)(?:e|ed|ing|es)?\s+(?:the\s+|this\s+|that\s+|all\s+)?(?:hold|restriction|embargo|ban|block)s?\b`,
+    String.raw`\b(?:hold|restriction|embargo|ban|block)s?\s+(?:is\s+|was\s+|has\s+been\s+|have\s+been\s+|been\s+)?(?:lifted|removed|released|dropped|cancell?ed|over|ended)\b`,
+    String.raw`\b(?:has|have|had|is|was|were|are|now)\s+(?:now\s+|already\s+)?(?:been\s+)?(?:lifted|removed|dropped|cancell?ed)\b`,
+    String.raw`\b(?:ok(?:ay)?|good|safe|fine|free|allowed|permitted|cleared)\s+to\s+(?:go|use|used|publish|air|run|release|post)\b`,
+    String.raw`\b(?:can|may)\s+(?:now\s+)?(?:be\s+)?(?:used|published|aired|run|released|posted|use|publish|air)\b`,
+  ].join('|'),
+  'i',
+);
+/** Wording that restricts, holds or withdraws footage. */
+const RESTRICTING = /\b(?:hold|holds|held|holding|restrict\w*|embargo\w*|block\w*|withh[eo]ld\w*|withdr[ae]w\w*|withdrawn|pull(?:ed)?|take\s*down|takedown|ban(?:ned)?|freeze|frozen|suspend\w*|pause[d]?|quarantine\w*|consent|revok\w*|(?:do\s*not|don'?t|never|must\s*not|cannot|can'?t)\s+(?:be\s+)?(?:use|used|publish|published|air|aired|run|release|released|post|posted|show|shown))\b/i;
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Timecode (SS:FF, MM:SS:FF or HH:MM:SS:FF, counted from the clip's first frame) or a plain frame number. */
@@ -235,6 +260,10 @@ export function draftRestriction(c: Campaign, source: DraftSource, o: { now: str
   const text = source.text.slice(0, 2000);
   const assumptions: string[] = [];
   const questions: string[] = [];
+  const intent = text.replace(/[\u2018\u2019]/g, "'");
+  const release = RELEASE.exec(intent);
+  if (release)
+    questions.push(`This text reads as a release or clearance ("${release[0]}"), not as a restriction. CutRecall will not extend or create a restriction from it. Confirm the intent: if footage is meant to be held, restate it with the frames and a lift time; if it is meant to be released, record that outside this draft.`);
   const found = findAsset(c, text);
   if (!found) questions.push(`Which source is restricted? Name one of: ${c.assets.map((a) => `${a.label.split(' · ')[0]} (${a.id})`).join(', ')}.`);
   const asset = found?.asset;
@@ -247,6 +276,9 @@ export function draftRestriction(c: Campaign, source: DraftSource, o: { now: str
   if (found) frameText = frameText.replace(found.matched, ' '.repeat(found.matched.length));
   const fps = asset ? Math.round(asset.rate.num / asset.rate.den) : 24;
   const { span, text: spanText } = asset ? findSpan(frameText, fps, asset.available.end, existing, assumptions, questions) : { span: null, text: undefined };
+  // Nothing to act on: a source is named, but no frames, no time and no restricting verb.
+  if (asset && !release && !spanText && !hit && !RESTRICTING.test(intent) && !NO_LIFT.test(intent))
+    questions.push(`No change was found in this text for ${asset.label.split(' · ')[0]}: it gives no frames, no time and no restricting instruction such as "hold" or "do not use". Nothing was drafted.`);
   let before: string | undefined, notBefore: string | undefined;
   if (!hit) {
     if (existing && (existing.before || existing.notBefore)) {

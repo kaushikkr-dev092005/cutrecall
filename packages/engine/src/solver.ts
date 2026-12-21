@@ -36,10 +36,28 @@ export interface SolveResult {
   readonly limits: { readonly nodeLimit: number; readonly timeBudgetMs: number; readonly stoppedEarly: boolean };
 }
 
+const validCost = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+
+/** Branch-and-bound bounds are admissible only for finite, non-negative costs, so anything else is refused. */
+function assertWeights(o: SolveOptions): void {
+  if (o.reExportWeight !== undefined && !validCost(o.reExportWeight)) throw new RangeError(`reExportWeight must be a finite number >= 0, got ${String(o.reExportWeight)}`);
+  if (o.reviewWeight !== undefined && !validCost(o.reviewWeight)) throw new RangeError(`reviewWeight must be a finite number >= 0, got ${String(o.reviewWeight)}`);
+}
+function assertEditCost(i: CoverItem): void {
+  if (!validCost(i.editCost)) throw new RangeError(`editCost of "${i.id}" must be a finite number >= 0, got ${String(i.editCost)}`);
+}
+/** Throws RangeError when any edit cost or weight is negative, NaN or infinite. */
+export function assertValidCosts(items: readonly CoverItem[], o: SolveOptions = {}): void {
+  assertWeights(o);
+  for (const i of items) assertEditCost(i);
+}
+
 export function planCost(items: readonly CoverItem[], o: SolveOptions = {}): number {
+  assertWeights(o);
   const ex = new Set<string>(), rv = new Set<string>();
   let c = 0;
   for (const i of items) {
+    assertEditCost(i);
     c += i.editCost;
     i.reExports.forEach((x) => ex.add(x));
     i.reviews.forEach((x) => rv.add(x));
@@ -81,6 +99,7 @@ export function greedy(reqs: readonly string[], items: readonly CoverItem[], o: 
 }
 
 export function solveCover(reqs: readonly string[], items: readonly CoverItem[], o: SolveOptions = {}): SolveResult {
+  assertValidCosts(items, o);
   const nodeLimit = o.nodeLimit ?? 200_000;
   const timeBudgetMs = o.timeBudgetMs ?? 2_000;
   const now = o.now ?? (() => Date.now());
