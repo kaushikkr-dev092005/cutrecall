@@ -32,7 +32,8 @@ import {
   type StillSearch,
 } from '@cutrecall/engine';
 import { backend, download } from './backend.ts';
-import { assetSprite, type SessionApi } from './state.ts';
+import { assetSprite, failureMessage, type SessionApi } from './state.ts';
+import { Modal } from './Library.tsx';
 import { FrameView, when } from './views.tsx';
 import { PolicySource } from './PolicySource.tsx';
 import './features.css';
@@ -180,17 +181,24 @@ export function StillRecall({ s, close }: { s: S; close: () => void }) {
     if (ok) close();
   };
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="Recall from a still" data-testid="still-dialog">
-      <div className="card sheet">
-        <div className="row"><h2 className="grow" style={{ margin: 0 }}>Recall from a still</h2><button className="btn subtle" onClick={close}>Close</button></div>
+    <Modal title="Recall from a still" close={close} className="wide" testId="still-dialog">
+      <div className="sheet">
         <p className="small muted">Paste the screenshot you were sent (Ctrl+V), or choose a file. It is hashed in this browser and never uploaded. A match is a lead to confirm by eye, not proof.</p>
         <div className="row">
           <input type="file" accept="image/*" aria-label="Choose a still image" data-testid="still-file" onChange={(e) => e.target.files?.[0] && load(e.target.files[0], e.target.files[0].name)} />
           {c.id === 'sample-livery-reveal' && SAMPLE_STILLS.map((x) => (
-            <button key={x.file} className="btn subtle" data-testid={`still-sample-${x.file.includes('vertical') ? 'vertical' : 'legal'}`} onClick={async () => { const r = await fetch(`./samples/${x.file}`); if (r.ok) void load(await r.blob(), x.label); else setErr(`Sample still unavailable (HTTP ${r.status})`); }}>{x.label}</button>
+            <button key={x.file} className="btn subtle" data-testid={`still-sample-${x.file.includes('vertical') ? 'vertical' : 'legal'}`} onClick={async () => {
+              setErr('');
+              try {
+                const r = await fetch(`./samples/${x.file}`);
+                if (r.ok) void load(await r.blob(), x.label); else setErr(`Sample still unavailable (HTTP ${r.status})`);
+              } catch (e) {
+                setErr(`Sample still unavailable: ${(e as Error).message}`);
+              }
+            }}>{x.label}</button>
           ))}
         </div>
-        {err && <div className="banner hold small">{err}</div>}
+        {err && <div className="banner hold small" role="alert">{err}</div>}
         {still && search && (
           <div className="still-grid">
             <figure style={{ margin: 0 }}>
@@ -228,7 +236,7 @@ export function StillRecall({ s, close }: { s: S; close: () => void }) {
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -257,8 +265,11 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
       }),
     [a, c, nowIso],
   );
-  const [sync, setSync] = useState<{ updated: { key: string; value: string }[]; skipped: { key: string; why: string }[]; error?: string } | null>(null);
+  const [sync, setSync] = useState<{ revision?: number; updated: { key: string; value: string }[]; skipped: { key: string; why: string }[]; error?: string } | null>(null);
   const [busy, setBusy] = useState('');
+  const syncing = useRef(false);
+  // A result belongs to the revision it was requested for.
+  const syncShown = sync && sync.revision === s.saved?.revision ? sync : null;
   return (
     <div className="panel" data-testid="release-panel">
       <div className="card">
@@ -272,7 +283,7 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
             {rows.map(({ d, planned, now }) => (
               <tr key={d.delivery.id} data-testid={`gate-${d.delivery.id}`}>
                 <td><strong>{d.delivery.label}</strong><div className="muted">{when(d.delivery.publishAt, d.delivery.zone).local}</div></td>
-                <td>{d.delivery.jira?.key ?? <span className="muted">not linked</span>}</td>
+                <td>{d.delivery.jira?.key ?? <span className="muted">not linked</span>}{d.delivery.jira?.source === 'manual' && <small> manual link</small>}</td>
                 <td><span className={`pill ${planned.blocks ? 'failed' : 'verified'}`}>{planned.clearance}</span></td>
                 <td>{planned.blocks ? <span className="refuse">Refused. {planned.reason}</span> : 'Allowed'}</td>
                 <td>{now.blocks ? <span className="refuse">Refused. {now.reason}</span> : 'Allowed'}</td>
@@ -282,15 +293,24 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
         </table>
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" disabled={local || !!busy || s.dirty} data-testid="sync-clearance" onClick={async () => {
+            if (syncing.current) return;
+            syncing.current = true;
+            const revision = s.saved?.revision;
             setBusy('sync');
-            const r = await backend.call<{ updated: { key: string; value: string }[]; skipped: { key: string; why: string }[] }>('syncClearance', { campaignId: c.id, revision: s.saved?.revision, digest: s.saved?.digest });
-            setBusy('');
-            setSync(r.ok ? r.data : { updated: [], skipped: [], error: r.error });
+            setSync(null);
+            try {
+              const r = await backend.call<{ updated: { key: string; value: string }[]; skipped: { key: string; why: string }[] }>('syncClearance', { campaignId: c.id, revision, digest: s.saved?.digest });
+              setSync(r.ok ? { ...r.data, revision } : { revision, updated: [], skipped: [], error: failureMessage(r) });
+            } finally {
+              syncing.current = false;
+              setBusy('');
+            }
           }}>Update Release clearance in Jira</button>
           {s.dirty && <span className="small muted">Save first: Jira shows the saved revision.</span>}
           {local && <span className="small muted">Connect CutRecall in Jira to write the field. Saving also updates it.</span>}
         </div>
-        {sync && <div className={`banner ${sync.error ? 'hold' : 'ok'} small`} data-testid="sync-result">{sync.error ?? `${sync.updated.map((u) => `${u.key}: ${u.value}`).join(', ') || 'No linked work items'}${sync.skipped.length ? `; skipped ${sync.skipped.map((x) => `${x.key} (${x.why})`).join(', ')}` : ''}`}</div>}
+        {busy === 'sync' && <p className="small" role="status">Updating Release clearance…</p>}
+        {syncShown && <div className={`banner ${syncShown.error ? 'hold' : 'ok'} small`} role={syncShown.error ? 'alert' : 'status'} data-testid="sync-result">{syncShown.error ?? `${syncShown.updated.map((u) => `${u.key}: ${u.value}`).join(', ') || 'No linked work items'}${syncShown.skipped.length ? `; skipped ${syncShown.skipped.map((x) => `${x.key} (${x.why})`).join(', ')}` : ''}`}</div>}
         <details className="small" style={{ marginTop: 8 }}>
           <summary>Switch the gate on in Jira</summary>
           <ol>
@@ -315,11 +335,18 @@ function Intake({ s }: { s: S }) {
   const [drafts, setDrafts] = useState<StoredDraft[]>([]);
   const [review, setReview] = useState<StoredDraft | null>(null);
   const [err, setErr] = useState('');
+  const [reading, setReading] = useState(false);
+  // Only the newest request for the current project may update the list.
+  const requests = useRef(0);
+  const active = useRef(c.id);
+  active.current = c.id;
   const refresh = async () => {
     if (local) return;
+    const request = ++requests.current;
     const r = await backend.call<StoredDraft[]>('listDrafts', s.target);
+    if (request !== requests.current) return;
     if (r.ok) setDrafts(r.data);
-    else { setDrafts([]); setErr(r.error); }
+    else { setDrafts([]); setErr(failureMessage(r)); }
   };
   useEffect(() => {
     setReview(null);
@@ -348,18 +375,30 @@ function Intake({ s }: { s: S }) {
       <div className="row" style={{ marginTop: 6 }}>
         <button className="btn primary" disabled={!text.trim()} data-testid="intake-draft" onClick={() => {
           setErr('');
-          setReview({ draft: draftRestriction(c, { text }, { now: new Date().toISOString() }), createdAt: new Date().toISOString(), createdBy: 'you', via: 'workbench', state: 'pending' });
+          try {
+            setReview({ draft: draftRestriction(c, { text }, { now: new Date().toISOString() }), createdAt: new Date().toISOString(), createdBy: 'you', via: 'workbench', state: 'pending' });
+          } catch (e) {
+            setErr(`This instruction could not be read: ${(e as Error).message}`);
+          }
         }}>Draft restriction</button>
         <span className="muted small">or read the newest comments on</span>
         <input type="text" aria-label="Work item key to read" placeholder="KAN-4" value={issueKey} onChange={(e) => setIssueKey(e.target.value.toUpperCase())} style={{ width: 90 }} />
-        <button className="btn" disabled={local || !issueKey} onClick={async () => {
+        <button className="btn" disabled={local || !issueKey || reading} onClick={async () => {
           setErr('');
-          const r = await backend.call<StoredDraft>('draftFromMessage', { ...s.target, issueKey });
-          if (r.ok) { setReview(r.data); void refresh(); } else setErr(r.error);
+          setReading(true);
+          const project = c.id;
+          try {
+            const r = await backend.call<StoredDraft>('draftFromMessage', { ...s.target, issueKey });
+            if (project !== active.current) return;
+            if (r.ok) { setReview(r.data); void refresh(); } else setErr(failureMessage(r));
+          } finally {
+            setReading(false);
+          }
         }}>Read comments</button>
       </div>
       {local && <p className="small muted">Reading Jira comments and Rovo drafts needs the installed app; pasted text works here.</p>}
-      {err && <div className="banner hold small">{err}</div>}
+      {err && <div className="banner hold small" role="alert">{err}</div>}
+      {reading && <p className="small" role="status">Reading comments…</p>}
       {pending.length > 0 && (
         <div style={{ marginTop: 8 }} data-testid="drafts">
           <strong className="small">Drafts waiting for you</strong>
@@ -368,7 +407,7 @@ function Intake({ s }: { s: S }) {
               <li key={d.draft.id} className="row">
                 <span className="grow">{d.via === 'rovo' ? 'Rovo' : 'Workbench'} · {d.draft.source.issueKey ?? 'pasted'} · “{d.draft.source.text.slice(0, 80)}”{d.draft.questions.length ? ` · ${d.draft.questions.length} question${d.draft.questions.length === 1 ? '' : 's'}` : ''}</span>
                 <button className="btn subtle" onClick={() => setReview(d)}>Review</button>
-                <button className="btn subtle" onClick={async () => { const r = await backend.call<StoredDraft[]>('setDraftState', { ...s.target, id: d.draft.id, state: 'dismissed' }); if (r.ok) setDrafts(r.data); }}>Dismiss</button>
+                <button className="btn subtle" onClick={async () => { const r = await backend.call<StoredDraft[]>('setDraftState', { ...s.target, id: d.draft.id, state: 'dismissed' }); if (r.ok) setDrafts(r.data); else setErr(failureMessage(r)); }}>Dismiss</button>
               </li>
             ))}
           </ul>

@@ -30,6 +30,17 @@ export function StatusLabel({ d }: { d: DeliveryAnalysis }) {
   );
 }
 
+/** A link to a Jira work item, or nothing. The site URL must be https and the key must look like an issue key. */
+export function issueUrl(siteUrl: string | undefined, key: string): string | undefined {
+  if (!siteUrl || !/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return undefined;
+  try {
+    const site = new URL(siteUrl);
+    return site.protocol === 'https:' ? `${site.origin}/browse/${key}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function when(iso: string, zone: string) {
   const d = describeInstant(parseInstant(iso), zone);
   return { local: d.local.slice(11), date: d.local.slice(0, 10), utc: d.utc.slice(11, 16) + ' UTC' };
@@ -222,7 +233,7 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
         <span className="grow" />
         {d.affectedSpans[0] && <button className="btn subtle" onClick={() => setFrame(d.affectedSpans[0]!.start)}><Crosshair />First affected</button>}
       </div>
-      <p className="small muted">JPEG previews · Verification uses original file hashes.</p>
+      <p className="small muted">{a.index.campaign.synthetic ? 'Sample calibration footage · ' : ''}JPEG previews · Verification uses original file hashes.</p>
       <h3>Frame path</h3>
       <div className="path" data-testid="path">
         {(trace?.path ?? []).length ? (
@@ -241,7 +252,7 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
             <span className="node">{d.delivery.label} · {w.local.slice(0, 5)} ({w.utc})</span>
             <span aria-hidden>→</span>
             {d.delivery.jira ? (
-              <a className="node atl" href={siteUrl ? `${siteUrl}/browse/${d.delivery.jira.key}` : undefined} target="_top">Jira {d.delivery.jira.key}</a>
+              <a className="node atl" href={issueUrl(siteUrl, d.delivery.jira.key)} target="_top" rel="noopener">Jira {d.delivery.jira.key}{d.delivery.jira.source === 'manual' ? ' · manual link' : ''}</a>
             ) : (
               <span className="node atl" style={{ borderStyle: 'dashed' }}>No Jira work linked</span>
             )}

@@ -3,7 +3,8 @@ import { analyzeCampaign, describeInstant, editKey, inclusiveLabel, parseInstant
 import { backend, download, type Integration } from './backend.ts';
 import { ArrowRight, Camera, CalendarClock, Check, ChevronRight, FileCheck2, FileText, FlaskConical, GitFork, ListVideo, Network, RefreshCcw, Save, Scissors, Undo2 } from 'lucide-react';
 import { Brand, Library, Modal, Utilities } from './Library.tsx';
-import { SAMPLES, useSession, type SessionApi } from './state.ts';
+import { SAMPLES, failureMessage, useSession, type SessionApi } from './state.ts';
+import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { AsOfControl, MarginLine, ReleasePanel, StillRecall } from './features.tsx';
 import { DecisionBoard, Inspector, Timeline, tone } from './views.tsx';
 import { AtlassianPanel, ChallengePanel, EvidencePanel, LineagePanel, RepairPanel, VerifyPanel } from './panels.tsx';
@@ -57,7 +58,7 @@ export function App() {
   }, []);
   if (failed) return <div className="banner warn" role="alert">Could not load the Jira context.<button className="btn" onClick={() => location.reload()}>Retry</button></div>;
   if (!ctx) return <div className="app muted">Loading…</div>;
-  if (ctx.moduleKey === 'cutrecall-issue-panel' && ctx.issueKey) return <IssuePanel issueKey={ctx.issueKey} />;
+  if (ctx.moduleKey === 'cutrecall-issue-panel' && ctx.issueKey) return <IssuePanelHost issueKey={ctx.issueKey} />;
   return <Workbench siteUrl={ctx.siteUrl} />;
 }
 
@@ -208,6 +209,10 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
     </section>}
     {stillOpen && <StillRecall s={s} close={() => setStillOpen(false)} />}
     {reviewing && <Modal title="Review changes before saving" close={() => !s.saving && setReviewing(false)}>
+      {submitted.asOf && <div className="banner warn small" data-testid="asof-warning"><div>
+        <strong>This revision carries a simulated publication clock</strong> · {describeInstant(parseInstant(submitted.asOf), submitted.zone).local}.
+        <div>This is a simulation and not a real publication: nothing is published or taken down. Jira release checks decide at the real time of the transition, not by this clock.</div>
+      </div></div>}
       {s.pendingGraph && <p>Graph check {s.pendingGraph.reference} · {s.pendingGraph.at}. Jira will be checked again before saving.</p>}
       <ul>{changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
       {submitted !== c && <div className="banner warn"><div><strong>These later edits will stay unsaved</strong>
@@ -218,7 +223,7 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
     </Modal>}
     {s.saveNotice && <div className="banner info" role="status">{s.saveNotice}</div>}
     {s.error && <div className="banner hold" role="alert"><span className="grow">{s.error}</span>
-      {s.pendingGraph && <><span>Keep a copy of your edits before returning to saved.</span>
+      {(s.pendingGraph || s.conflict) && s.dirty && <><span>Keep a copy of your edits before {s.conflict ? 'reloading' : 'returning to saved'}.</span>
         <button className="btn" onClick={() => download(`cutrecall-${c.id}-unsaved.json`, JSON.stringify(c))}>Download unsaved copy</button></>}
       {s.conflict && !s.pendingGraph && <button className="btn" onClick={() => location.reload()}>Reload latest revision</button>}<button className="btn subtle" onClick={() => s.setError('')}>Dismiss</button></div>}
     <div className="sr-only" aria-live="polite">{s.lastAction}</div>
@@ -250,6 +255,7 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
       })}
     </nav>
     <div role="tabpanel" id="tools" aria-labelledby={'tab-' + tab}>
+      <ErrorBoundary label={TABS.find(t => t.id === tab)?.label} resetKeys={[tab, c]}>
       {tab === 'timeline' && <div className="layout">
         <main>
           <div className="card timeline-shell">
@@ -298,6 +304,7 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
       {tab === 'atlassian' && <AtlassianPanel s={s} a={a} plan={plan} opts={opts} siteUrl={siteUrl} integrations={integrations} setIntegrations={setIntegrations} inspect={id => { select(id); go('timeline'); }} />}
       {tab === 'lineage' && <LineagePanel a={a} inspect={(id, f) => { select(id, f); go('timeline'); }} />}
       {tab === 'evidence' && <EvidencePanel opts={opts} s={s} a={a} plan={plan} integrations={integrations} />}
+      </ErrorBoundary>
     </div>
   </div>;
 }
@@ -310,13 +317,28 @@ function FrameInput({ value, min, max, commit, label, testId }: { value: number;
     onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setDraft(null); }} />;
 }
 
+function IssuePanelHost({ issueKey }: { issueKey: string }) {
+  const [attempt, setAttempt] = useState(0);
+  return <ErrorBoundary label="the issue panel" onReset={() => setAttempt(n => n + 1)}>
+    <IssuePanel key={attempt} issueKey={issueKey} />
+  </ErrorBoundary>;
+}
+
 function IssuePanel({ issueKey }: { issueKey: string }) {
   const [data, setData] = useState<{ campaign: { label: string; revision: number; synthetic: boolean } | null; generated?: { role: string; summary: string }; deliveries?: { id: string; label: string; statusLabel: string; status: StatusCode; clearance?: string; headline: string; output: string[]; nextAction: string; owner: string | null; path: string | null }[] } | null>(null);
   const [err, setErr] = useState('');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    backend.call<NonNullable<typeof data>>('issueContext').then((r) => (r.ok ? setData(r.data) : setErr(r.error)));
-  }, [issueKey]);
-  if (err) return <div className="issuepanel banner warn small">{err}</div>;
+    let current = true;
+    setErr('');
+    setData(null);
+    backend.call<NonNullable<typeof data>>('issueContext').then(
+      (r) => { if (current) { if (r.ok) setData(r.data); else setErr(failureMessage(r)); } },
+      (e: unknown) => { if (current) setErr((e as Error)?.message || 'Could not load this work item.'); },
+    );
+    return () => { current = false; };
+  }, [issueKey, attempt]);
+  if (err) return <div className="issuepanel banner warn small" role="alert"><span className="grow">{err}</span><button className="btn" onClick={() => setAttempt(n => n + 1)}>Retry</button></div>;
   if (!data) return <div className="issuepanel muted small">Loading CutRecall…</div>;
   if (!data.campaign) return <div className="issuepanel small">No delivery is mapped to {issueKey}. Open Apps → CutRecall to review mappings.</div>;
   return (

@@ -246,7 +246,6 @@ ul.plain li { padding: 5px 0; }
   .rule-name { flex: 1; }
   .range-controls { order: 3; width: 100%; }
   .board { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .topbar .environment { display: none; }
   .projects { gap: 14px; }
   .project-body { padding: 18px; }
   .card { padding: 16px; }
@@ -308,7 +307,6 @@ ul.plain li { padding: 5px 0; }
 }
 @media (max-width: 345px) {
   .board,.frames { grid-template-columns: minmax(0,1fr); }
-  .environment { display: none; }
 }
 
 .file-picker { cursor: pointer; }

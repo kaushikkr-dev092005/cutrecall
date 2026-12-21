@@ -81,3 +81,7 @@ ul.plain {
   padding: 0;
   margin: 4px 0;
 }
+
+dialog.wide {
+  width: min(960px, 96vw);
+}

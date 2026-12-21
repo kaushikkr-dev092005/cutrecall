@@ -1,5 +1,5 @@
 import { ArrowRight, Download, Eye, FileVideo, GitBranch } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { correctedTimelines, downloadCorrected } from './features.tsx';
 import {
   addDelivery,
@@ -40,8 +40,8 @@ import {
 import { backend, download, hashFile, type Integration } from './backend.ts';
 import { HandoffPanel } from './HandoffPanel.tsx';
 import type { GraphRun } from '../../../backend/service.ts';
-import type { SessionApi } from './state.ts';
-import { StatusLabel, when } from './views.tsx';
+import { failureMessage, type SessionApi } from './state.ts';
+import { StatusLabel, issueUrl, when } from './views.tsx';
 
 type S = SessionApi;
 
@@ -342,9 +342,23 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
       return { kind: 'nonexistent' as const, message: (e as Error).message };
     }
   }, [date, time, zone]);
-  const confirmed: Record<string, ChildRef> = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v).map(([k, v]) => [k, v.startsWith('sha:') ? { kind: 'artifact', sha256: v.slice(4) } : { kind: 'asset', id: v.split('@')[0]!, revision: Number(v.split('@')[1]) }]));
+  // Clip names and paths come from the file. A plain object would resolve "constructor" or "toString" to a built-in, so identities live in an object with no prototype.
+  const confirmed = useMemo(() => {
+    const out: Record<string, ChildRef> = Object.create(null);
+    for (const [k, v] of Object.entries(mapping)) {
+      if (v) out[k] = v.startsWith('sha:') ? { kind: 'artifact', sha256: v.slice(4) } : { kind: 'asset', id: v.split('@')[0]!, revision: Number(v.split('@')[1]) };
+    }
+    return out;
+  }, [mapping]);
   const editId = target === '__new' ? `judge-${newName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cut'}` : c.deliveries.find((x) => x.id === target)?.edit.id ?? 'judge';
-  const imported: ImportResult | null = useMemo(() => (file ? importOtio(file.text, { editId, revision: nextRevision(c, editId), label: newName, confirmed }) : null), [file, editId, c, newName, JSON.stringify(confirmed)]);
+  const imported: ImportResult | null = useMemo(() => {
+    if (!file) return null;
+    try {
+      return importOtio(file.text, { editId, revision: nextRevision(c, editId), label: newName, confirmed });
+    } catch (e) {
+      return { ok: false, warnings: [], errors: [{ code: 'import.failed', severity: 'error', path: '', message: `This file could not be imported: ${(e as Error).message}` }] };
+    }
+  }, [file, editId, c, newName, confirmed]);
   const unresolved = imported?.ok ? [...new Set(imported.edits.flatMap((e) => e.placements.filter((p) => p.child.kind === 'unresolved').map((p) => (p.child as { ref: string }).ref)))] : [];
   const r = c.restrictions[0];
   const scenario = (name: string) => {
@@ -388,7 +402,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
             {res.kind === 'ambiguous' && (
               <span className="banner warn">
                 Ambiguous local time. Choose the offset:{' '}
-                {res.options.map((o, i) => <label key={o.offset}><input type="radio" checked={choice === i} onChange={() => setChoice(i)} /> {o.offset}</label>)}
+                {res.options.map((o, i) => <label key={o.offset}><input type="radio" name="ambiguous-offset" checked={choice === i} onChange={() => setChoice(i)} /> {o.offset}</label>)}
               </span>
             )}
           </div>
@@ -453,7 +467,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
               {unresolved.map((u) => (
                 <div key={u} className="row">
                   <span className="tc">{u}</span>
-                  <select aria-label={`Identity for ${u}`} value={mapping[u] ?? ''} onChange={(e) => setMapping({ ...mapping, [u]: e.target.value })}>
+                  <select aria-label={`Identity for ${u}`} value={Object.prototype.hasOwnProperty.call(mapping, u) ? mapping[u] : ''} onChange={(e) => setMapping({ ...mapping, [u]: e.target.value })}>
                     <option value="">Review required (unmapped)</option>
                     {c.assets.map((x) => <option key={x.id} value={`${x.id}@${x.revision}`}>{x.label}</option>)}
                     {c.manifests.map((m) => <option key={m.sha256} value={`sha:${m.sha256}`}>render {m.artifactId}</option>)}
@@ -498,7 +512,7 @@ export function ChallengePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
 
 interface CheckResult { at: string; checks: Record<string, { status: 'verified' | 'failed'; detail: string }> }
 
-export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations, inspect }: { inspect: (id: string) => void; s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: (x: Record<string, Integration>) => void }) {
+export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setIntegrations, inspect }: { inspect: (id: string) => void; s: S; a: CampaignAnalysis; plan: RepairPlan; opts: PlanOptions; siteUrl?: string; integrations: Record<string, Integration>; setIntegrations: Dispatch<SetStateAction<Record<string, Integration>>> }) {
   const c = s.working!;
   const local = backend.kind === 'local';
   const [check, setCheck] = useState<CheckResult | null>(null);
@@ -521,18 +535,29 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
   const [mapped, setMapped] = useState('');
   useEffect(() => { setPreview(null); setResult(null); setAccounts({}); setAssignees({}); }, [a.campaignDigest, s.saved?.revision, proj, type]);
   const localProposal = useMemo(() => proposeIncident(c, a, plan, 'local-preview'), [c, a, plan]);
+  // One backend operation at a time. The ref closes the gap before the busy state reaches the screen.
+  const running = useRef(false);
+  const latestSaved = useRef(s.saved);
+  latestSaved.current = s.saved;
   const run = async <T,>(label: string, f: () => Promise<{ ok: true; data: T } | { ok: false; error: string; code: string }>, then: (d: T) => void) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(label);
     setErr('');
-    const r = await f();
-    setBusy('');
-    if (r.ok) then(r.data);
-    else {
-      if (label === 'Recheck before preview') {
-        setGraph(null);
-        setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+    try {
+      const r = await f();
+      if (r.ok) {
+        try { then(r.data); } catch (e) { setErr(`${label}: the answer could not be read (${(e as Error).message}). Try again.`); }
+      } else {
+        if (label === 'Recheck before preview') {
+          setGraph(null);
+          setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' }));
+        }
+        setErr(`${label}: ${failureMessage(r)}`);
       }
-      setErr(`${label}: ${r.error}`);
+    } finally {
+      running.current = false;
+      setBusy('');
     }
   };
   const ensureSaved = async () => {
@@ -562,15 +587,21 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
   };
   const readGraph = async () => {
     if (!s.saved || s.dirty) return;
+    const started = s.saved;
     setGraph(null);
-    setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+    setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' }));
     await run('Teamwork Graph', () => backend.call<GraphRun>('refreshGraph', {
-      issueKey, campaignId: c.id, expectedRevision: s.saved!.revision, digest: s.saved!.digest,
+      issueKey, campaignId: c.id, expectedRevision: started.revision, digest: started.digest,
     }), g => {
+      // A read of an earlier revision cannot vouch for the one saved since.
+      if (latestSaved.current?.revision !== started.revision || latestSaved.current?.digest !== started.digest) {
+        setErr('Teamwork Graph: the saved revision changed while the read was running. Read linked work again.');
+        return;
+      }
       setGraph(g);
       const verified = !g.truncated && !!g.returnedKeys.length && g.comparison.mapped.length > 0 &&
         g.comparison.mapped.every(d => !!d.category);
-      setIntegrations({ ...integrations, teamworkGraph: verified ? 'verified' : 'unverified' });
+      setIntegrations(previous => ({ ...previous, teamworkGraph: verified ? 'verified' : 'unverified' }));
     });
   };
   return (
@@ -590,16 +621,16 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
           <div className="row">
             {Object.entries(integrations).map(([k, v]) => <span key={k} className={`pill ${v}`} data-testid={`int-${k}`}>{k}: {v}</span>)}
           </div>
-          <button className="btn" disabled={local || !!busy} style={{ marginTop: 8 }} onClick={() => run('Platform check', () => backend.call<CheckResult>('platformCheck'), (d) => { setCheck(d); setIntegrations({ ...integrations, jira: d.checks['jira']?.status ?? 'failed', teamworkGraph: d.checks['teamworkGraph']?.status === 'failed' ? 'failed' : (integrations.teamworkGraph ?? 'unverified'), storage: d.checks['storage']?.status ?? 'failed' }); })}>
+          <button className="btn" disabled={local || !!busy} style={{ marginTop: 8 }} onClick={() => run('Platform check', () => backend.call<CheckResult>('platformCheck'), (d) => { setCheck(d); setIntegrations(previous => ({ ...previous, jira: d.checks['jira']?.status ?? 'failed', teamworkGraph: d.checks['teamworkGraph']?.status === 'failed' ? 'failed' : (previous['teamworkGraph'] ?? 'unverified'), storage: d.checks['storage']?.status ?? 'failed' })); })}>
             Run live check
           </button>
-          {check && <ul className="small">{Object.entries(check.checks).map(([k, v]) => <li key={k}><strong>{k}</strong> {v.status}: {v.detail}</li>)}</ul>}
+          {check && <ul className="small" role="status">{Object.entries(check.checks).map(([k, v]) => <li key={k}><strong>{k}</strong> {v.status}: {v.detail}</li>)}</ul>}
 
           {!local && <p className="small muted">An echo tests connectivity only. Read a mapped work item to verify graph data. Review the agent’s answer in Rovo.</p>}
           {!local && <p className="small">For saved Rovo questions, use campaign <code>{c.id}</code> and revision <b>{s.saved?.revision}</b>.</p>}
           <h3>Check linked deliveries</h3>
           <div className="row">
-            <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} disabled={!!busy} onChange={(e) => { setIssueKey(e.target.value.toUpperCase()); setGraph(null); if (!local) setIntegrations({ ...integrations, teamworkGraph: 'unverified' }); }} />
+            <input type="text" aria-label="Campaign work item key" placeholder="LIV-1" value={issueKey} disabled={!!busy} onChange={(e) => { setIssueKey(e.target.value.toUpperCase()); setGraph(null); if (!local) setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' })); }} />
             <button className="btn primary" disabled={local || !issueKey || !!busy || !s.saved || s.dirty} onClick={readGraph} data-testid="graph-refresh">
               Read linked work
             </button>
@@ -622,7 +653,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                 setMapped('');
                 if (!local) {
                   setGraph(null);
-                  setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+                  setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' }));
                   const request = { ...s.target, issueKey: mapKey, deliveryId: mapDel };
                   await run('Review mapping', () => backend.call<{ previous: string | null; next: string }>('reviewMapping', request),
                     data => setReview({ ...data, issueKey: mapKey }));
@@ -643,7 +674,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                 backend.call('setMapping', { ...s.target, issueKey: mapKey, deliveryId: mapDel, previous: review.previous }), () => {
                   setReview(null);
                   setGraph(null);
-                  setIntegrations({ ...integrations, teamworkGraph: 'unverified' });
+                  setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' }));
                   setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`);
                 })}>Confirm mapping</button>
               <button className="btn subtle" onClick={() => setReview(null)}>Cancel</button>
@@ -716,7 +747,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                 <thead><tr><th>Outcome</th><th>Work item</th><th>Summary</th><th>Detail</th></tr></thead>
                 <tbody>
                   {result.results.map((r, i) => (
-                    <tr key={i}><td>{r.outcome}</td><td>{r.key ? <a href={siteUrl ? `${siteUrl}/browse/${r.key}` : undefined} target="_top">{r.key}</a> : '—'}</td><td>{r.summary}</td><td>{r.detail}</td></tr>
+                    <tr key={i}><td>{r.outcome}</td><td>{r.key ? <a href={issueUrl(siteUrl, r.key)} target="_top" rel="noopener">{r.key}</a> : '—'}</td><td>{r.summary}</td><td>{r.detail}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -801,7 +832,7 @@ export function EvidencePanel({ s, a, plan, integrations, opts }: { opts: PlanOp
       const result = await backend.call<typeof ev>('evidence', {
         ...s.target, planOptions: opts, ...(s.dirty ? { simulation: c } : {}),
       });
-      if (!result.ok) { setAuditError(result.error); return; }
+      if (!result.ok) { setAuditError(failureMessage(result)); return; }
       report = result.data;
       if (report.json.campaign.digest !== a.campaignDigest) { setAuditError('Campaign changed. Refresh the report.'); return; }
     }
@@ -827,7 +858,7 @@ export function EvidencePanel({ s, a, plan, integrations, opts }: { opts: PlanOp
       <div className="row">
         <button className="btn primary" onClick={() => void exportReport('json')} data-testid="download-evidence">Download evidence JSON</button>
         <button className="btn" onClick={() => void exportReport('md')}>Download readable report</button>
-        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail', s.target); setAuditError(r.ok ? '' : r.error); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
+        <button className="btn subtle" disabled={backend.kind === 'local'} onClick={async () => { const r = await backend.call<typeof audit>('auditTrail', s.target); setAuditError(r.ok ? '' : failureMessage(r)); if (r.ok) setAudit(r.data); }}>Load audit trail</button>
         <span className="small muted">{exportDigest ? 'Last download' : 'Preview'} digest <span className="tc">{(exportDigest || ev.json.reportDigest).slice(0, 16)}</span></span>
       </div>
       <Err msg={auditError} />

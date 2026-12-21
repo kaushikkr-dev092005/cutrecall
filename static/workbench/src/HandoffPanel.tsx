@@ -3,29 +3,45 @@ import { ArrowRight, Download, MessageSquare, ScanLine } from 'lucide-react';
 import type { Handoff } from '@cutrecall/engine';
 import type { GraphRun } from '../../../backend/service.ts';
 import { download } from './backend.ts';
+import { issueUrl } from './views.tsx';
 
 function AskRovo({ reference }: { reference: string }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  // When chat cannot open, the question is shown open so it can be copied into Rovo by hand.
+  const [manual, setManual] = useState(false);
   const prompt = `Recheck CutRecall handoff ${reference} with Check handoff. What has changed? Which completed work still has a problem? Cite source and output frames, the old plan's misses, effort and the next owner.`;
   const open = async () => {
     setBusy(true);
+    setManual(false);
     try {
       const { rovo } = await import('@forge/bridge');
       if (!(await rovo.isEnabled())) {
-        setMessage('Rovo is disabled on this site. The workbench comparison is still available.');
+        setMessage('Rovo is disabled on this site. The workbench comparison is still available. You can copy the question below if Rovo is available elsewhere.');
+        setManual(true);
         return;
       }
       await rovo.open({ type: 'forge', agentKey: 'cutrecall-coordinator', agentName: 'CutRecall coordinator', prompt });
       setMessage('Check the answer in Rovo. Opening chat alone does not verify a response.');
     } catch {
       setMessage('Could not open chat. Select CutRecall coordinator in Rovo and use the question below.');
+      setManual(true);
     } finally { setBusy(false); }
   };
   return <>
     <button className="btn primary" data-testid="ask-rovo" onClick={open} disabled={busy}><MessageSquare />{busy ? 'Opening…' : 'Ask Rovo to recheck'}</button>
     {message && <div className="small" role="status">{message}</div>}
-    <details className="small muted"><summary>Question for Rovo</summary><p>{prompt}</p></details>
+    <details className="small muted" open={manual || undefined} key={manual ? 'manual' : 'closed'}><summary>Question for Rovo</summary>
+      <p data-testid="rovo-question" style={{ userSelect: 'all' }}>{prompt}</p>
+      <button className="btn subtle" data-testid="copy-rovo-question" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(prompt);
+          setMessage('Question copied. Paste it into Rovo and review the answer there.');
+        } catch {
+          setMessage('Select the question and copy it by hand.');
+        }
+      }}>Copy question</button>
+    </details>
   </>;
 }
 
@@ -68,7 +84,7 @@ export function HandoffPanel({ comparison: h, graph, apply, inspect, siteUrl }: 
         <h3>{graph ? 'Jira status and footage' : 'Linked footage'}</h3>
         {!h.mapped.length && <p className="small muted">No visible work matched a mapped delivery. This does not establish clearance.</p>}
         {h.mapped.map(d => <div key={d.key} className="handoff-item" data-testid="handoff-item">
-          <div className="row"><b>{graph && siteUrl ? <a href={`${siteUrl}/browse/${d.key}`} target="_top">{d.key}</a> : d.key} · {d.label}</b>
+          <div className="row"><b>{graph && issueUrl(siteUrl, d.key) ? <a href={issueUrl(siteUrl, d.key)} target="_top" rel="noopener">{d.key}</a> : d.key} · {d.label}</b>
             {graph && <span className="badge">{d.jiraStatus ?? 'Status unknown'}{d.category === 'done' && d.jiraStatus !== 'Done' ? ' · Done' : ''}</span>}
             <span className={d.doneButBlocked ? 'pill failed' : 'badge'}>{d.decision}</span>
           </div>
