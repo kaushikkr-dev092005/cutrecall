@@ -1,10 +1,18 @@
 /** Interfaces the service depends on. Forge implementations live in forge.ts; tests use fakes. */
 
+export interface KvWriteOptions {
+  /**
+   * Ask the store to delete the key after this many seconds. Expiry is approximate and lazy, so callers
+   * must never rely on it for correctness: locks judge their own age from the time they record.
+   */
+  readonly ttlSeconds?: number;
+}
+
 export interface Kv {
   get<T>(key: string): Promise<T | undefined>;
-  set<T>(key: string, value: T): Promise<void>;
+  set<T>(key: string, value: T, options?: KvWriteOptions): Promise<void>;
   /** Resolves false if the key already exists. */
-  setIfAbsent<T>(key: string, value: T): Promise<boolean>;
+  setIfAbsent<T>(key: string, value: T, options?: KvWriteOptions): Promise<boolean>;
   delete(key: string): Promise<void>;
 }
 
@@ -26,6 +34,11 @@ export interface JiraProject {
 export interface JiraPort {
   myself(): Promise<{ accountId: string; displayName: string }>;
   projects(): Promise<JiraProject[]>;
+  /**
+   * One project the user can create work in, with `issueTypes` holding only `issueTypeId` and its create
+   * fields (empty when that type is not available there). Null when the project is not visible for create.
+   */
+  project(key: string, issueTypeId: string): Promise<JiraProject | null>;
   issue(key: string): Promise<JiraIssueRef | null>;
   searchToken(projectKey: string, token: string): Promise<string[]>;
   create(fields: Record<string, unknown>): Promise<{ id: string; key: string }>;

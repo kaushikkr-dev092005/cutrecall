@@ -1,22 +1,109 @@
 /** Forge implementations of the ports. Jira and graph queries run as the user, except the app-owned clearance field. */
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject, type Kv } from './ports.ts';
+import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject, type Kv, type KvWriteOptions } from './ports.ts';
+
+/**
+ * Whether a FAIL_IF_EXISTS write was refused because the key exists. @forge/kvs 2.1.4 throws
+ * ForgeKvsAPIError with the server's `code` and `responseDetails.status`, but names no code for this
+ * case (its sources only mention KEY_NOT_FOUND, BAD_REQUEST and similar), so the live value is
+ * unverified. Duck-typed: tests mock the module without the error class.
+ */
+function keyExists(e: unknown): boolean {
+  const err = e as { code?: unknown; message?: unknown; responseDetails?: { status?: unknown } } | null;
+  const code = typeof err?.code === 'string' ? err.code.toUpperCase() : undefined;
+  const status = err?.responseDetails?.status;
+  if (code !== undefined) {
+    if (/NOT_FOUND|NOT_EXIST/.test(code)) return false;
+    return /EXISTS?\b|EXISTS?_|ALREADY/.test(code) || status === 409 || status === 412;
+  }
+  if (status === 409 || status === 412) return true;
+  const message = String(err?.message ?? '');
+  return /exist/i.test(message) && !/(not|n't|never) exist/i.test(message);
+}
+
+/** The store refused the TTL option itself (a platform without TTL support). */
+function ttlRefused(e: unknown): boolean {
+  const err = e as { code?: unknown; message?: unknown; responseDetails?: { status?: unknown } } | null;
+  return /\bttl\b/i.test(String(err?.message ?? '')) && (err?.responseDetails?.status === 400 || /BAD_REQUEST|VALIDATION/.test(String(err?.code ?? '')));
+}
+
+/** TTL is garbage collection only, so after one refusal locks are written without it. */
+let ttlSupported = true;
+export const _resetKvTtl = () => {
+  ttlSupported = true;
+};
+const ttlOf = (o?: KvWriteOptions) => (ttlSupported && o?.ttlSeconds !== undefined ? { ttl: { value: Math.max(1, Math.ceil(o.ttlSeconds)), unit: 'SECONDS' as const } } : undefined);
+
+async function withTtl(o: KvWriteOptions | undefined, write: (ttl: ReturnType<typeof ttlOf>) => Promise<void>) {
+  const ttl = ttlOf(o);
+  try {
+    await write(ttl);
+  } catch (e) {
+    if (!ttl || !ttlRefused(e)) throw e;
+    ttlSupported = false;
+    await write(undefined);
+  }
+}
 
 export const forgeKv: Kv = {
   get: (k) => kvs.get(k),
-  set: (k, v) => kvs.set(k, v),
-  async setIfAbsent(k, v) {
+  async set(k, v, o) {
+    await withTtl(o, (ttl) => (ttl ? kvs.set(k, v, ttl) : kvs.set(k, v)));
+  },
+  async setIfAbsent(k, v, o) {
     try {
-      await kvs.set(k, v, { keyPolicy: 'FAIL_IF_EXISTS' });
+      await withTtl(o, (ttl) => kvs.set(k, v, { keyPolicy: 'FAIL_IF_EXISTS', ...ttl }));
       return true;
     } catch (e) {
-      if (/exist/i.test(String((e as Error).message))) return false;
+      if (keyExists(e)) return false;
       throw e;
     }
   },
   delete: (k) => kvs.delete(k),
 };
+
+/** Run `task` over `items` with at most `limit` in flight, keeping order. Stops starting work after a failure. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await task(items[i]!);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** Concurrent Jira metadata reads per listing. Keeps well clear of per-user rate limits. */
+const METADATA_PARALLELISM = 6;
+
+type IssueTypeRow = { id: string; name: string; subtask: boolean };
+
+async function issueTypes(projectKey: string): Promise<IssueTypeRow[]> {
+  const types = await json<{ issueTypes?: IssueTypeRow[]; values?: IssueTypeRow[] }>(
+    await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`),
+    `Read issue types for ${projectKey}`,
+  );
+  return (types.issueTypes ?? types.values ?? []).filter((x) => !x.subtask);
+}
+
+async function createFields(projectKey: string, t: IssueTypeRow): Promise<JiraProject['issueTypes'][number]> {
+  const f = await json<{ fields?: { fieldId: string; required: boolean }[]; values?: { fieldId: string; required: boolean }[] }>(
+    await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes/${t.id}`),
+    `Read create fields for ${projectKey}/${t.name}`,
+  );
+  const fields = f.fields ?? f.values ?? [];
+  return { id: t.id, name: t.name, subtask: t.subtask, fields: fields.map((x) => x.fieldId), required: fields.filter((x) => x.required).map((x) => x.fieldId) };
+}
 
 async function json<T>(res: { ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }, what: string): Promise<T> {
   if (!res.ok) {
@@ -37,25 +124,22 @@ export const forgeJira: JiraPort = {
   },
   async projects() {
     const page = await json<{ values: { id: string; key: string; name: string }[] }>(await api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=50&action=create`), 'List projects');
-    const out: JiraProject[] = [];
-    for (const p of page.values) {
-      const types = await json<{ issueTypes?: { id: string; name: string; subtask: boolean }[]; values?: { id: string; name: string; subtask: boolean }[] }>(
-        await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${p.key}/issuetypes`),
-        `Read issue types for ${p.key}`,
-      );
-      const list = types.issueTypes ?? types.values ?? [];
-      const issueTypes = [];
-      for (const t of list.filter((x) => !x.subtask)) {
-        const f = await json<{ fields?: { fieldId: string; required: boolean }[]; values?: { fieldId: string; required: boolean }[] }>(
-          await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${p.key}/issuetypes/${t.id}`),
-          `Read create fields for ${p.key}/${t.name}`,
-        );
-        const fields = f.fields ?? f.values ?? [];
-        issueTypes.push({ id: t.id, name: t.name, subtask: t.subtask, fields: fields.map((x) => x.fieldId), required: fields.filter((x) => x.required).map((x) => x.fieldId) });
-      }
-      out.push({ ...p, issueTypes });
-    }
-    return out;
+    // Type lists, then every type's create fields, through one bounded pool: no sequential N+1 reads.
+    const types = await mapLimit(page.values, METADATA_PARALLELISM, (p) => issueTypes(p.key));
+    const pairs = page.values.flatMap((p, i) => (types[i] ?? []).map((t) => ({ p, t })));
+    const fields = await mapLimit(pairs, METADATA_PARALLELISM, ({ p, t }) => createFields(p.key, t));
+    return page.values.map((p) => ({ id: p.id, key: p.key, name: p.name, issueTypes: fields.filter((_, i) => pairs[i]!.p === p) }));
+  },
+  async project(key, issueTypeId) {
+    if (!KEY.test(key) || !/^\d+$/.test(issueTypeId)) return null;
+    const page = await json<{ values?: { id: string; key: string; name: string }[] }>(
+      await api.asUser().requestJira(route`/rest/api/3/project/search?keys=${key}&action=create&maxResults=1`),
+      `Read project ${key}`,
+    );
+    const p = (page.values ?? []).find((x) => x.key === key);
+    if (!p) return null;
+    const type = (await issueTypes(p.key)).find((t) => t.id === issueTypeId);
+    return { id: p.id, key: p.key, name: p.name, issueTypes: type ? [await createFields(p.key, type)] : [] };
   },
   async issue(key) {
     const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary,status,assignee`);

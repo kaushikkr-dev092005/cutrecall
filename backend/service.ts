@@ -37,6 +37,7 @@ import {
 import { ConflictError, UserError, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
+import { acquireLock, releaseLock, stillHeld } from './locks.ts';
 
 const MAX_CHUNK = 180_000;
 
@@ -95,7 +96,14 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
   const current = head?.revision ?? 0;
   if ((expectedRevision ?? 0) !== current) throw new ConflictError(`Campaign changed: you edited revision ${expectedRevision}, current is ${current}. Reload to see the changes.`);
   const revision = current + 1;
-  if (!(await d.kv.setIfAbsent(`campaign:${c.id}:r${revision}:lock`, { by: ctx.accountId, at: ctx.now() }))) throw new ConflictError('Another save committed this revision first. Reload and retry.');
+  const headRevision = async () => (await d.kv.get<Head>(`campaign:${c.id}:head`))?.revision ?? 0;
+  // A lock left by a save that was killed may be taken over, but only while that revision is uncommitted.
+  const lock = await acquireLock(d.kv, `campaign:${c.id}:r${revision}:lock`, ctx, { mayTakeOver: async () => (await headRevision()) < revision });
+  if (!lock) throw new ConflictError('Another save committed this revision first. Reload and retry.');
+  if ((await headRevision()) !== current) {
+    await releaseLock(d.kv, lock);
+    throw new ConflictError('Another save committed this revision first. Reload and retry.');
+  }
   const digest = digestCampaign(c);
   try {
     const { mediaReports, ...core } = c;
@@ -118,11 +126,11 @@ export async function saveCampaign(d: Deps, ctx: Ctx, input: unknown, expectedRe
     const text = JSON.stringify(core);
     const chunks = Math.max(1, Math.ceil(text.length / MAX_CHUNK));
     for (let i = 0; i < chunks; i++) await d.kv.set(`campaign:${c.id}:r${revision}:c${i}`, text.slice(i * MAX_CHUNK, (i + 1) * MAX_CHUNK));
+    if (!(await stillHeld(d.kv, lock))) throw new ConflictError('This save took too long and another save took over. Reload and retry.');
     await d.kv.set(`campaign:${c.id}:head`, { revision, digest, chunks, reports: reportIds, savedAt: ctx.now(), savedBy: ctx.accountId } satisfies Head);
   } catch (error) {
     // A failed chunk must not permanently block this revision. Keep the lock if the head write actually committed.
-    const published = await d.kv.get<Head>(`campaign:${c.id}:head`);
-    if ((published?.revision ?? 0) < revision) await d.kv.delete(`campaign:${c.id}:r${revision}:lock`);
+    if ((await headRevision()) < revision) await releaseLock(d.kv, lock);
     throw error;
   }
   await d.kv.set('campaign:current', c.id); // legacy validator lookup only
@@ -179,17 +187,41 @@ export async function requireCampaign(d: Deps, ctx: Ctx, target: SavedTarget) {
   return s;
 }
 
-async function audit(d: Deps, ctx: Ctx, campaignId: string, action: string, subject: string, priorDigest: string, newDigest: string): Promise<AuditEvent> {
-  const lastSeq = (await d.kv.get<number>(`audit:${campaignId}:seq`)) ?? 0;
-  const prev = lastSeq ? await d.kv.get<AuditEvent>(`audit:${campaignId}:${lastSeq}`) : undefined;
-  const ev = chainEvent(prev, { at: ctx.now(), actor: ctx.accountId, action, subject, priorDigest, newDigest, correlationId: ctx.correlationId });
-  await d.kv.set(`audit:${campaignId}:${ev.seq}`, ev);
-  await d.kv.set(`audit:${campaignId}:seq`, ev.seq);
-  return ev;
+/** How far past the counter to look for events. The counter is a hint that concurrent writers may leave behind. */
+const AUDIT_SCAN = 256;
+const AUDIT_ATTEMPTS = 64;
+
+/** Last audit event: start at the counter hint and step forward while later events exist. */
+async function auditTail(d: Deps, campaignId: string): Promise<{ seq: number; event?: AuditEvent }> {
+  let seq = (await d.kv.get<number>(`audit:${campaignId}:seq`)) ?? 0;
+  let event = seq ? await d.kv.get<AuditEvent>(`audit:${campaignId}:${seq}`) : undefined;
+  for (let i = 0; i < AUDIT_SCAN; i++) {
+    const next = await d.kv.get<AuditEvent>(`audit:${campaignId}:${seq + 1}`);
+    if (!next) break;
+    seq++;
+    event = next;
+  }
+  return { seq, ...(event ? { event } : {}) };
+}
+
+/**
+ * Append a hash-chained event. Each event key is written only if absent, so concurrent writers never
+ * overwrite each other: a writer that loses a sequence number re-chains from the winner and tries the next.
+ */
+export async function audit(d: Deps, ctx: Ctx, campaignId: string, action: string, subject: string, priorDigest: string, newDigest: string): Promise<AuditEvent> {
+  for (let attempt = 0; attempt < AUDIT_ATTEMPTS; attempt++) {
+    const { event: prev } = await auditTail(d, campaignId);
+    const ev = chainEvent(prev, { at: ctx.now(), actor: ctx.accountId, action, subject, priorDigest, newDigest, correlationId: ctx.correlationId });
+    if (await d.kv.setIfAbsent(`audit:${campaignId}:${ev.seq}`, ev)) {
+      await d.kv.set(`audit:${campaignId}:seq`, ev.seq);
+      return ev;
+    }
+  }
+  throw new ConflictError('The audit trail is busy. Retry in a moment.');
 }
 
 export async function auditTrail(d: Deps, campaignId: string, limit = 200): Promise<AuditEvent[]> {
-  const n = (await d.kv.get<number>(`audit:${campaignId}:seq`)) ?? 0;
+  const n = (await auditTail(d, campaignId)).seq;
   const out: AuditEvent[] = [];
   for (let i = Math.max(1, n - limit + 1); i <= n; i++) {
     const e = await d.kv.get<AuditEvent>(`audit:${campaignId}:${i}`);
@@ -216,23 +248,48 @@ export interface CommitInput extends SavedTarget {
 }
 
 export interface CommitResult {
-  readonly results: readonly { role: string; summary: string; outcome: 'created' | 'skipped' | 'adopted' | 'manual' | 'failed'; key?: string; detail: string }[];
-  readonly links: readonly { from: string; to: string; outcome: 'linked' | 'failed'; detail: string }[];
+  /** 'retry': not attempted in this request (time budget spent); nothing was written for it. */
+  readonly results: readonly { role: string; summary: string; outcome: 'created' | 'skipped' | 'adopted' | 'manual' | 'failed' | 'retry'; key?: string; detail: string }[];
+  /** 'retry': another commit held this link, or the time budget was spent; commit again to confirm it. */
+  readonly links: readonly { from: string; to: string; outcome: 'linked' | 'failed' | 'retry'; detail: string }[];
 }
+
+export interface CommitOptions {
+  /** Extra token searches for an unconfirmed (pending) item, one second apart. */
+  readonly searchRetries?: number;
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** Milliseconds clock for the time budget. Defaults to Date.now. */
+  readonly clock?: () => number;
+  /** Time this request may spend before it stops starting new Jira writes. */
+  readonly budgetMs?: number;
+}
+
+/** Forge stops a resolver at 25 s. Leave room for the incident record, issue records and audit. */
+const COMMIT_BUDGET_MS = 20_000;
+/** Do not start an item with less time left than a search and a create usually need. */
+const ITEM_RESERVE_MS = 5_000;
+const LINK_RESERVE_MS = 1_500;
+/** Total time one request may spend waiting for Jira's search index, across all items. */
+const MAX_SEARCH_WAIT_MS = 6_000;
+const SEARCH_WAIT_MS = 1_000;
 
 /**
  * Create linked Jira work after explicit confirmation. Each item has a stable idempotency key.
  * A ledger lock (set-if-absent) serializes competing commits; a pending entry is reconciled by
  * searching for its token before any new write, which covers timeouts after a successful create.
+ * The request keeps to a time budget: items it cannot start in time are reported as 'retry'.
  */
-export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts: { searchRetries?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<CommitResult> {
+export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts: CommitOptions = {}): Promise<CommitResult> {
+  const clock = opts.clock ?? Date.now;
+  const deadline = clock() + (opts.budgetMs ?? COMMIT_BUDGET_MS);
+  const left = () => deadline - clock();
   if (!d.jira) throw new UserError('Jira is not connected in this environment.');
   const jira = d.jira;
   const { proposal, campaignId, campaignDigest } = await previewIncident(d, ctx, input, input.planOptions);
   if (proposal.incidentRevision !== input.incidentRevision) throw new ConflictError('The proposed work changed since you reviewed it. Review the new dry run before confirming.');
-  const projects = await jira.projects();
-  const project = projects.find((p) => p.key === input.projectKey);
-  if (!project) throw new UserError(`Project ${input.projectKey} is not accessible to you.`);
+  // One project and the selected type only; listing every project's create metadata costs hundreds of calls.
+  const project = await jira.project(input.projectKey, input.issueTypeId);
+  if (!project || project.key !== input.projectKey) throw new UserError(`Project ${input.projectKey} is not accessible to you.`);
   const type = project.issueTypes.find((t) => t.id === input.issueTypeId);
   if (!type) throw new UserError(`Issue type ${input.issueTypeId} is not available in ${input.projectKey}.`);
   const unsupported = type.required.filter((f) => !['summary', 'project', 'issuetype', 'reporter', 'description'].includes(f));
@@ -258,6 +315,7 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
   if (proposal.issues.length && !await d.kv.setIfAbsent(destinationKey, destination) &&
       await d.kv.get(destinationKey) !== destination) throw new ConflictError('This recall was started with a different project or work type. Review the original destination.');
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let waited = 0;
   const results: CommitResult['results'][number][] = [];
   const keyByIssue = new Map<string, string>();
   for (const issue of proposal.issues) {
@@ -268,7 +326,13 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
       keyByIssue.set(issue.idempotencyKey, entry.remoteKey);
       continue;
     }
-    const lock = await d.kv.setIfAbsent(`${ledgerKey}:lock`, { by: ctx.accountId, at: ctx.now(), correlationId: ctx.correlationId });
+    if (left() < ITEM_RESERVE_MS) {
+      // Stop before Forge stops this function mid-write. The ledger is untouched, so a retry is safe.
+      results.push({ role: issue.role, summary: issue.summary, outcome: 'retry', detail: 'not attempted: this request ran out of time. Nothing was written for this item; commit again to continue.' });
+      continue;
+    }
+    // A lock left by a commit that was killed expires; the pending entry is then reconciled by token search.
+    const lock = await acquireLock(d.kv, `${ledgerKey}:lock`, ctx);
     if (!lock) {
       results.push({ role: issue.role, summary: issue.summary, outcome: 'manual', detail: 'another commit is writing this item; refresh in a moment' });
       continue;
@@ -282,10 +346,14 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
         continue;
       }
       let matches: string[] = [];
-      for (let i = 0; i <= (latest ? (opts.searchRetries ?? 3) : 0); i++) {
+      // Only an unconfirmed create can be hidden by indexing lag; a confirmed rejection needs one search.
+      const retries = latest?.state === 'pending' ? (opts.searchRetries ?? 3) : 0;
+      for (let i = 0; ; i++) {
         matches = await jira.searchToken(input.projectKey, issue.token);
-        if (matches.length || !latest) break;
-        await sleep(1000);
+        if (matches.length || i >= retries) break;
+        if (waited + SEARCH_WAIT_MS > MAX_SEARCH_WAIT_MS || left() - SEARCH_WAIT_MS < ITEM_RESERVE_MS) break;
+        await sleep(SEARCH_WAIT_MS);
+        waited += SEARCH_WAIT_MS;
       }
       const decision = decideWrite(latest, matches);
       if (decision.kind === 'manual') {
@@ -322,7 +390,7 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
       // Leave the entry pending: the next attempt searches for the token before writing again.
       results.push({ role: issue.role, summary: issue.summary, outcome: 'failed', detail: (e as Error).message });
     } finally {
-      await d.kv.delete(`${ledgerKey}:lock`);
+      await releaseLock(d.kv, lock);
     }
   }
   const links: CommitResult['links'][number][] = [];
@@ -341,7 +409,15 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
           continue;
         }
         const lk = `link:${from}:${to}`;
-        if (!await d.kv.setIfAbsent(lk + ':lock', ctx.correlationId)) continue;
+        if (left() < LINK_RESERVE_MS) {
+          if (!await d.kv.get(lk)) links.push({ from, to, outcome: 'retry', detail: 'not attempted: this request ran out of time. Commit again to create this link.' });
+          continue;
+        }
+        const lock = await acquireLock(d.kv, lk + ':lock', ctx);
+        if (!lock) {
+          links.push({ from, to, outcome: 'retry', detail: 'Another commit is creating this link. Commit again in a moment to confirm it.' });
+          continue;
+        }
         try {
           if (await d.kv.get(lk)) continue;
           await jira.link(rel.name, from, to);
@@ -350,7 +426,7 @@ export async function commitIncident(d: Deps, ctx: Ctx, input: CommitInput, opts
         } catch (e) {
           links.push({ from, to, outcome: 'failed', detail: (e as Error).message });
         } finally {
-          await d.kv.delete(lk + ':lock');
+          await releaseLock(d.kv, lock);
         }
       }
     }
@@ -537,12 +613,14 @@ export async function reviewMapping(d: Deps, ctx: Ctx, p: SavedTarget & { issueK
   return { previous: list.find(x => x.issueKey === p.issueKey)?.deliveryId ?? null, next: p.deliveryId };
 }
 
-export async function setMapping(d: Deps, campaignId: string, link: WorkLink, previous?: string | null): Promise<WorkLink[]> {
+/** `ctx` supplies the clock and actor for the lock; without it the lock uses the wall clock. */
+export async function setMapping(d: Deps, campaignId: string, link: WorkLink, previous?: string | null, ctx?: Pick<Ctx, 'now' | 'accountId' | 'correlationId'>): Promise<WorkLink[]> {
   if (!validId(campaignId)) throw new UserError('Invalid project ID.');
-  const lock = `mappings:${campaignId}:lock`;
-  if (!await d.kv.setIfAbsent(lock, true)) throw new ConflictError('Another mapping is being saved. Review it again.');
+  // A lock left by a save that was killed expires, so mappings cannot be blocked for good.
+  const lock = await acquireLock(d.kv, `mappings:${campaignId}:lock`, ctx ?? { now: () => new Date().toISOString() });
+  if (!lock) throw new ConflictError('Another mapping is being saved. Review it again.');
   try { return await writeMapping(d, campaignId, link, previous); }
-  finally { await d.kv.delete(lock); }
+  finally { await releaseLock(d.kv, lock); }
 }
 
 async function writeMapping(d: Deps, campaignId: string, link: WorkLink, previous?: string | null) {

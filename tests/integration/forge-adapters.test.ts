@@ -5,8 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: { kind: string; path?: string; init?: { method?: string; body?: string }; query?: string; variables?: unknown; op?: string }[] = [];
-let responder: (c: (typeof calls)[number]) => { status: number; body: unknown } = () => ({ status: 200, body: {} });
+let responder: (c: (typeof calls)[number]) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }> = () => ({ status: 200, body: {} });
 const store = new Map<string, unknown>();
+/** Options passed to kvs.set, in order. */
+const kvsSets: { key: string; options?: unknown }[] = [];
+/** When set, kvs.set throws whatever this returns (undefined: behave normally). */
+let kvsFailure: ((key: string, options?: { ttl?: unknown; keyPolicy?: string }) => unknown) | null = null;
 
 const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 
@@ -16,13 +20,13 @@ vi.mock('@forge/api', () => {
     requestJira: async (path: string, init?: { method?: string; body?: string }) => {
       const c = { kind: 'jira', path, init };
       calls.push(c);
-      const r = responder(c);
+      const r = await responder(c);
       return res(r.status, r.body);
     },
     requestTeamworkGraph: async (query: string, variables?: unknown, op?: string) => {
       const c = { kind: 'twg', query, variables, op };
       calls.push(c);
-      const r = responder(c);
+      const r = await responder(c);
       return res(r.status, r.body);
     },
   });
@@ -32,7 +36,10 @@ vi.mock('@forge/api', () => {
 vi.mock('@forge/kvs', () => ({
   kvs: {
     get: async (k: string) => store.get(k),
-    set: async (k: string, v: unknown, o?: { keyPolicy?: string }) => {
+    set: async (k: string, v: unknown, o?: { keyPolicy?: string; ttl?: unknown }) => {
+      kvsSets.push({ key: k, ...(o === undefined ? {} : { options: o }) });
+      const failure = kvsFailure?.(k, o);
+      if (failure !== undefined) throw failure;
       if (o?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(k)) throw new Error('Key already exists');
       store.set(k, v);
     },
@@ -40,19 +47,70 @@ vi.mock('@forge/kvs', () => ({
   },
 }));
 
-const { forgeGraph, forgeJira, forgeKv } = await import('../../backend/forge.ts');
+const { forgeGraph, forgeJira, forgeKv, _resetKvTtl } = await import('../../backend/forge.ts');
 
 beforeEach(() => {
   calls.length = 0;
   store.clear();
+  kvsSets.length = 0;
+  kvsFailure = null;
+  _resetKvTtl();
   responder = () => ({ status: 200, body: {} });
 });
+
+/** Shaped like @forge/kvs ForgeKvsAPIError: a code from the response body and the HTTP details. */
+const kvsApiError = (code: string, message: string, status: number) => Object.assign(new Error(message), { name: 'ForgeKvsError', code, responseDetails: { status, statusText: '' } });
 
 describe('forgeKv', () => {
   it('setIfAbsent maps an existing key to false and other errors through', async () => {
     expect(await forgeKv.setIfAbsent('a', 1)).toBe(true);
     expect(await forgeKv.setIfAbsent('a', 2)).toBe(false);
     expect(await forgeKv.get('a')).toBe(1);
+  });
+
+  it('passes a TTL in seconds to the store with FAIL_IF_EXISTS, and on plain sets only when asked', async () => {
+    await forgeKv.setIfAbsent('lock', 1, { ttlSeconds: 600 });
+    await forgeKv.set('lock', 2, { ttlSeconds: 600 });
+    await forgeKv.set('plain', 3);
+    await forgeKv.setIfAbsent('plain-new', 4);
+    expect(kvsSets).toEqual([
+      { key: 'lock', options: { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 600, unit: 'SECONDS' } } },
+      { key: 'lock', options: { ttl: { value: 600, unit: 'SECONDS' } } },
+      { key: 'plain' },
+      { key: 'plain-new', options: { keyPolicy: 'FAIL_IF_EXISTS' } },
+    ]);
+  });
+
+  it('recognises an existing key from the error code or HTTP status before the message', async () => {
+    kvsFailure = () => kvsApiError('KEY_ALREADY_EXISTS', 'Conflict', 409);
+    expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
+    kvsFailure = () => kvsApiError('CONFLICT', 'Write refused', 409);
+    expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
+    kvsFailure = () => kvsApiError('PRECONDITION_FAILED', 'The key policy was not met', 412);
+    expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
+  });
+
+  it('rethrows every other storage error, including one whose message mentions a missing key', async () => {
+    for (const e of [
+      kvsApiError('KEY_NOT_FOUND', 'Key does not exist', 404),
+      kvsApiError('PERMISSION_DENIED', 'Key exists but access is denied', 403),
+      kvsApiError('INTERNAL_SERVER_ERROR', 'Unexpected error', 500),
+      new Error('Key does not exist'),
+      new Error('socket hang up'),
+    ]) {
+      kvsFailure = () => e;
+      await expect(forgeKv.setIfAbsent('a', 1)).rejects.toBe(e);
+    }
+  });
+
+  it('keeps working without a TTL when the store refuses the TTL option', async () => {
+    kvsFailure = (_k, o) => (o?.ttl ? kvsApiError('VALIDATION_ERROR', 'ttl is not supported', 400) : undefined);
+    expect(await forgeKv.setIfAbsent('lock', 1, { ttlSeconds: 600 })).toBe(true);
+    expect(await forgeKv.setIfAbsent('lock', 2, { ttlSeconds: 600 })).toBe(false);
+    await forgeKv.set('lock', 3, { ttlSeconds: 600 });
+    expect(store.get('lock')).toBe(3);
+    // After one refusal the option is no longer sent.
+    expect(kvsSets.filter((s) => (s.options as { ttl?: unknown } | undefined)?.ttl)).toHaveLength(1);
   });
 });
 
@@ -94,6 +152,66 @@ describe('forgeJira', () => {
       return { status: 500, body: {} };
     };
     expect(await forgeJira.projects()).toEqual([{ id: '1', key: 'LIV', name: 'Livery', issueTypes: [{ id: '10001', name: 'Task', subtask: false, fields: ['summary', 'labels'], required: ['summary'] }] }]);
+  });
+
+  it('reads metadata for many projects in parallel within a fixed limit, keeping order and shape', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const keys = Array.from({ length: 12 }, (_, i) => `P${String.fromCharCode(65 + i)}`);
+    responder = async (c) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 2));
+      inFlight--;
+      const path = c.path!;
+      if (path.startsWith('/rest/api/3/project/search')) return { status: 200, body: { values: keys.map((key, i) => ({ id: String(i), key, name: key })) } };
+      const types = path.match(/^\/rest\/api\/3\/issue\/createmeta\/([A-Z]+)\/issuetypes$/);
+      if (types) return { status: 200, body: { issueTypes: [{ id: '1', name: 'Task', subtask: false }, { id: '2', name: 'Bug', subtask: false }, { id: '3', name: 'Sub', subtask: true }] } };
+      const fields = path.match(/^\/rest\/api\/3\/issue\/createmeta\/([A-Z]+)\/issuetypes\/(\d)$/);
+      if (fields) return { status: 200, body: { fields: [{ fieldId: 'summary', required: true }, { fieldId: `f-${fields[1]}-${fields[2]}`, required: false }] } };
+      return { status: 500, body: {} };
+    };
+    const out = await forgeJira.projects();
+    expect(out.map((p) => p.key)).toEqual(keys);
+    expect(out[3]!.issueTypes).toEqual([
+      { id: '1', name: 'Task', subtask: false, fields: ['summary', 'f-PD-1'], required: ['summary'] },
+      { id: '2', name: 'Bug', subtask: false, fields: ['summary', 'f-PD-2'], required: ['summary'] },
+    ]);
+    expect(calls).toHaveLength(1 + 12 + 24);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(6);
+  });
+
+  it('a failing metadata read fails the listing and stops starting new reads', async () => {
+    responder = (c) => {
+      if (c.path!.startsWith('/rest/api/3/project/search')) return { status: 200, body: { values: Array.from({ length: 30 }, (_, i) => ({ id: String(i), key: `P${i}`, name: 'p' })) } };
+      return { status: 403, body: {} };
+    };
+    await expect(forgeJira.projects()).rejects.toMatchObject({ status: 403 });
+    expect(calls.length).toBeLessThan(1 + 30);
+  });
+
+  it('reads one project with only the selected type and its create fields', async () => {
+    responder = (c) => {
+      if (c.path === '/rest/api/3/project/search?keys=LIV&action=create&maxResults=1') return { status: 200, body: { values: [{ id: '1', key: 'LIV', name: 'Livery' }] } };
+      if (c.path === '/rest/api/3/issue/createmeta/LIV/issuetypes') return { status: 200, body: { issueTypes: [{ id: '10001', name: 'Task', subtask: false }, { id: '10002', name: 'Bug', subtask: false }] } };
+      if (c.path === '/rest/api/3/issue/createmeta/LIV/issuetypes/10002') return { status: 200, body: { fields: [{ fieldId: 'summary', required: true }, { fieldId: 'assignee', required: false }] } };
+      return { status: 500, body: {} };
+    };
+    expect(await forgeJira.project('LIV', '10002')).toEqual({ id: '1', key: 'LIV', name: 'Livery', issueTypes: [{ id: '10002', name: 'Bug', subtask: false, fields: ['summary', 'assignee'], required: ['summary'] }] });
+    expect(calls).toHaveLength(3);
+    calls.length = 0;
+    expect(await forgeJira.project('LIV', '99999')).toEqual({ id: '1', key: 'LIV', name: 'Livery', issueTypes: [] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('returns null for a project the user cannot create in, and never sends an unsafe key', async () => {
+    responder = () => ({ status: 200, body: { values: [] } });
+    expect(await forgeJira.project('NOPE', '1')).toBeNull();
+    calls.length = 0;
+    expect(await forgeJira.project('LIV&keys=OTHER', '1')).toBeNull();
+    expect(await forgeJira.project('LIV', '1/../2')).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
 
