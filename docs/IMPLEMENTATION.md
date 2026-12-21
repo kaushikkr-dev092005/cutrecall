@@ -112,7 +112,7 @@ npm run eval:fingerprint
 
 `npm run verify:media` fails when an original file is missing. Pass `--allow-missing` to the helper (`node tools/media-helper/cli.mts verify-samples --allow-missing`) to accept skips knowingly. Set `CUTRECALL_PORT` to run the browser tests or the preview on another port; the default is 4173.
 
-The teaser sample was generated with `python3 tools/make_teaser.py --revision 2` and the sample builder in `tools/build-samples.mts`. Regenerate the sample set with `npm run build:samples`. Local FFmpeg versions can produce different encoded hashes.
+The teaser sample was built by `python3 tools/make_teaser.py --revision 2` and the sample builder in `tools/build-samples.mts`. Regenerate the sample set with `npm run build:samples`. Local FFmpeg versions can produce different encoded hashes.
 
 ## Changed code and tests
 
