@@ -329,7 +329,7 @@ function IssuePanelHost({ issueKey }: { issueKey: string }) {
 }
 
 function IssuePanel({ issueKey }: { issueKey: string }) {
-  const [data, setData] = useState<{ campaign: { label: string; revision: number; synthetic: boolean } | null; generated?: { role: string; summary: string }; deliveries?: { id: string; label: string; statusLabel: string; status: StatusCode; clearance?: string; headline: string; output: string[]; nextAction: string; owner: string | null; path: string | null }[] } | null>(null);
+  const [data, setData] = useState<{ campaign: { label: string; revision: number; synthetic: boolean } | null; generated?: { role: string; summary: string }; deliveries?: { id: string; label: string; statusLabel: string; status: StatusCode; clearance?: string; policyReview?: string | null; simulatedClock?: string | null; headline: string; output: string[]; nextAction: string; owner: string | null; path: string | null }[] } | null>(null);
   const [err, setErr] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -359,6 +359,8 @@ function IssuePanel({ issueKey }: { issueKey: string }) {
           <div className="row" style={{ justifyContent: 'space-between' }}><strong>{d.label}</strong><span className={'status ' + tone(d.status)}>{d.statusLabel}</span></div>
           {d.clearance && <div className="small">Release clearance · <strong data-testid={`clearance-${d.id}`}>{d.clearance}</strong></div>}
           <div className="small">{d.headline}</div>
+          {d.policyReview && <div className="banner warn small" data-testid={`policy-review-${d.id}`}><span><strong>Policy source needs review</strong> · {d.policyReview}</span></div>}
+          {d.simulatedClock && <div className="small muted">The saved project carries a simulated clock. This panel, the release gate and Release clearance use real time.</div>}
           {d.output.length > 0 && <div className="small">Output frames <span className="tc">{d.output.join(', ')}</span></div>}
           {d.path && <div className="small muted">{d.path}</div>}
           <div className="small">Next: {d.nextAction}{d.owner ? ` · ${d.owner}` : ''}</div>

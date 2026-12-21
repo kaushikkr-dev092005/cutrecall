@@ -678,6 +678,16 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                   setMapped(`Saved mapping for ${mapKey}. Read linked work to check the campaign.`);
                 })}>Confirm mapping</button>
               <button className="btn subtle" onClick={() => setReview(null)}>Cancel</button>
+              {review.previous !== null && <p>
+                <button className="btn subtle" disabled={!!busy || s.dirty} onClick={() => run('Retire mapping', () =>
+                  backend.call('retireMapping', { ...s.target, issueKey: mapKey, previous: review.previous }), () => {
+                    setReview(null);
+                    setGraph(null);
+                    setIntegrations(previous => ({ ...previous, teamworkGraph: 'unverified' }));
+                    setMapped(`Retired the mapping for ${mapKey}. The release gate no longer checks it.`);
+                  })}>Retire the current mapping</button>
+                {' '}Instead of changing it: the release gate stops checking {mapKey}, and the work item can be mapped again later.
+              </p>}
             </div>
           </div>}
           {mapped && <div className="banner ok small" role="status">{mapped}</div>}
@@ -751,7 +761,11 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
                   ))}
                 </tbody>
               </table>
-              <div>{result.links.filter((l) => l.outcome === 'linked').length} links created, {result.links.filter((l) => l.outcome !== 'linked').length} failed.</div>
+              {(() => {
+                const count = (outcome: string) => result.links.filter((l) => l.outcome === outcome).length;
+                const [linked, waiting, failed] = [count('linked'), count('retry'), result.links.filter((l) => l.outcome !== 'linked' && l.outcome !== 'retry').length];
+                return <div role="status">{linked} {linked === 1 ? 'link' : 'links'} created{waiting ? `, ${waiting} waiting for a retry` : ''}{failed ? `, ${failed} failed` : ''}.{waiting || failed ? ' Run again to finish; nothing is created twice.' : ''}</div>;
+              })()}
               <p className="muted">A completed editing ticket does not lift a hold. Only a verified export and a current approval do.</p>
             </div>
           )}
