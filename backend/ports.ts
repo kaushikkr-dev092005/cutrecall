@@ -49,7 +49,8 @@ export interface JiraPort {
   comments(key: string, max: number): Promise<JiraComment[]>;
   comment(key: string, id: string): Promise<JiraComment>;
   /** Write CutRecall's own read-only "Release clearance" field. Runs as the app, which owns the field. */
-  setReleaseClearance(updates: readonly { issueId: string; value: string }[]): Promise<{ fieldId: string }>;
+  /** `siteId` (the cloud ID) scopes any cached field lookup; the field ID differs on every site. */
+  setReleaseClearance(updates: readonly { issueId: string; value: string }[], siteId?: string): Promise<{ fieldId: string }>;
 }
 
 export interface JiraComment {

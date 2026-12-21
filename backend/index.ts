@@ -177,6 +177,16 @@ resolver.define('setMapping', async ({ payload, context }) =>
   }),
 );
 
+resolver.define('retireMapping', async ({ payload, context }) =>
+  wrap(async () => {
+    const ctx = ctxOf(context as ForgeContext);
+    const p = (payload ?? {}) as { issueKey?: unknown; previous?: unknown };
+    if (p.previous !== null && typeof p.previous !== 'string') throw new UserError('Review the mapping before retiring it.');
+    const left = await svc.retireMapping(deps, ctx, { ...input.savedTarget(payload), issueKey: input.issueKey(p.issueKey), previous: p.previous });
+    return { issueKey: input.issueKey(p.issueKey), remaining: left.length };
+  }),
+);
+
 resolver.define('assignable', async ({ payload, context }) =>
   wrap(async () => {
     ctxOf(context as ForgeContext);

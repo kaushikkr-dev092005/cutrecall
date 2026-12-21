@@ -39,6 +39,8 @@ import { withoutSimulation, parseInstant, pictureDigest, type Approval, type Cam
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
 import { acquireLock, releaseLock, stillHeld } from './locks.ts';
+import { policyReviewFor } from './policy.ts';
+import { withPolicyReview, type PolicyDependent } from '../packages/engine/src/index.ts';
 
 const MAX_CHUNK = 180_000;
 
@@ -995,6 +997,36 @@ async function writeMapping(d: Deps, campaignId: string, link: WorkLink, previou
   return list;
 }
 
+/**
+ * Retire a mapping that is wrong or no longer needed. The caller names the delivery it believes the work
+ * item is mapped to (`previous`), so a stale screen cannot retire a mapping someone just corrected. The
+ * work item is released for another campaign unless the saved campaign itself still links it.
+ */
+export async function retireMapping(d: Deps, ctx: Ctx, p: SavedTarget & { issueKey: string; previous: string | null }): Promise<WorkLink[]> {
+  if (!KEY.test(p.issueKey)) throw new UserError('Issue key must look like PROJ-123');
+  const s = await requireCampaign(d, ctx, p);
+  const id = s.campaign.id;
+  const lock = await acquireLock(d.kv, `mappings:${id}:lock`, ctx);
+  if (!lock) throw new ConflictError('Another mapping is being saved. Review it again.');
+  try {
+    const existing = await d.kv.get<WorkLink[]>(`mappings:${id}`) ?? [];
+    const current = existing.find((m) => m.issueKey === p.issueKey);
+    const linked = linkedKeys(s.campaign).includes(p.issueKey);
+    if (!current && !linked) throw new UserError(`${p.issueKey} is not mapped in this campaign.`);
+    if ((current?.deliveryId ?? null) !== p.previous) throw new ConflictError('The mapping changed since you reviewed it. Review it again before retiring it.');
+    if (linked) throw new UserError(`The saved campaign links ${p.issueKey} to a delivery. Remove that link and save before retiring the mapping.`);
+    const list = existing.filter((m) => m.issueKey !== p.issueKey);
+    await d.kv.set(`mappings:${id}`, list);
+    // Release the work item only if this campaign holds it; another campaign's claim is not ours to remove.
+    const binding = 'mapped-campaign:' + p.issueKey;
+    if (await d.kv.get<string>(binding) === id) await d.kv.delete(binding);
+    await audit(d, ctx, id, 'mapping.retired', `${p.issueKey} from ${current?.deliveryId ?? 'unknown'}`, s.digest, s.digest);
+    return list;
+  } finally {
+    await releaseLock(d.kv, lock);
+  }
+}
+
 export async function visibleAudit(d: Deps, ctx: Ctx, target: SavedTarget) {
   const s = await requireCampaign(d, ctx, target);
   const trail = await auditTrail(d, s.campaign.id);
@@ -1034,6 +1066,21 @@ export async function evidence(d: Deps, ctx: Ctx, target: SavedTarget, requested
   });
 }
 
+/**
+ * What every Jira-side decision is computed from: real time, and only approvals recorded for a signed-in
+ * account. The bundled approvals of a sample name fictional reviewers; they keep the workbench demo
+ * readable but must not clear a real work item.
+ */
+function authoritative(c: Campaign): Campaign {
+  const live = withoutSimulation(c);
+  return { ...live, approvals: live.approvals.filter((a) => !!a.reviewer.accountId) };
+}
+
+/** Approvals on record that the Jira side does not count, by delivery, for the refusal text. */
+function unrecordedApprovals(c: Campaign, deliveryId: string): string[] {
+  return [...new Set(c.approvals.filter((a) => a.deliveryId === deliveryId && a.decision === 'approved' && !a.reviewer.accountId).map((a) => a.reviewer.name))];
+}
+
 async function campaignForIssue(d: Deps, issueKey: string) {
   const id = await d.kv.get<string>('mapped-campaign:' + issueKey);
   if (id) {
@@ -1062,13 +1109,35 @@ export async function issueContext(d: Deps, issueKey: string, ctx?: Ctx) {
     if (!await visibleIssue(d.jira, issueKey)) throw new UserError('Work item unavailable.');
     await requireCampaign(d, ctx, { campaignId: s.campaign.id, expectedRevision: s.revision, digest: s.digest });
   }
-  const a = analyzeCampaign(s.campaign);
+  // The panel sits in Jira next to the validator and the clearance field, so it shows the same real-time view.
+  const live = authoritative(s.campaign);
+  const a = analyzeCampaign(live);
   const rows = a.deliveries.filter((x) => generated ? !generated.deliveryId || generated.deliveryId === x.delivery.id : deliveryIds.has(x.delivery.id));
+  const review = new Map<string, PolicyDependent>((await policyReviewFor(d, { campaign: live }, { now: (ctx?.now ?? (() => new Date().toISOString()))(), analysis: a })).dependents.map((x) => [x.deliveryId, x]));
   return {
     campaign: { id: s.campaign.id, label: s.campaign.label, revision: s.revision, synthetic: s.campaign.synthetic },
     generated,
-    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, clearance: clearanceOf(x), headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
+    deliveries: rows.map((x) => ({ id: x.delivery.id, label: x.delivery.label, status: x.status, statusLabel: x.label, clearance: clearanceOf(x), policyReview: review.get(x.delivery.id)?.reason ?? null, simulatedClock: s.campaign.asOf ?? null, headline: x.headline, output: x.affectedSpans.map(inclusiveLabel), nextAction: x.nextAction, owner: x.nextOwner?.name ?? null, path: x.violations[0] ? pathSummary(x.violations[0].path) : null })),
   };
+}
+
+/** The gate decision for a linked work item: real time, recorded approvals only, and current policy sources. */
+async function decide(d: Deps, ctx: Ctx, campaign: Campaign, issueKey: string, mappings: readonly WorkLink[]): Promise<GateDecision> {
+  const live = authoritative(campaign);
+  const analysis = analyzeCampaign(live);
+  let g = releaseGate(live, issueKey, { now: ctx.now(), mappings, analysis });
+  // Say why an approval that is on record did not count, instead of a bare "needs approval".
+  const notes = g.lines.filter((l) => l.blocks && l.clearance === 'Awaiting approval').flatMap((l) => {
+    const names = unrecordedApprovals(campaign, l.deliveryId);
+    return names.length ? [`The approval on record for ${l.label} (${names.join(', ')}) has no Jira account, so it does not count here. Approve the verified render in CutRecall as a signed-in reviewer.`] : [];
+  });
+  if (notes.length) {
+    const text = `${g.message} ${notes.join(' ')}`;
+    g = { ...g, message: text.length > 1500 ? text.slice(0, 1497) + '…' : text };
+  }
+  // A rule bound to a Confluence page that changed, became unreadable or was not checked recently needs review first.
+  const review = await policyReviewFor(d, { campaign: live }, { now: ctx.now(), analysis });
+  return withPolicyReview(g, review.dependents);
 }
 
 /**
@@ -1089,7 +1158,7 @@ export async function gateCheck(d: Deps, ctx: Ctx, issueKey: string): Promise<Ga
     allow: false, checkedAt: ctx.now(),
     message: 'CutRecall cannot verify this mapped delivery yet. Read linked work, review the preview and save the campaign before publishing.',
     lines: [{ deliveryId: pending.deliveryId ?? 'unknown', label: 'Pending delivery', clearance: 'Review required', blocks: true, reason: 'Pending mapping' }],
-  } : releaseGate(s.campaign, issueKey, { now: ctx.now(), mappings });
+  } : await decide(d, ctx, s.campaign, issueKey, mappings);
   if (!g.allow) await audit(d, ctx, s.campaign.id, 'gate.refused', `${issueKey}: ${g.lines.filter((l) => l.blocks).map((l) => `${l.deliveryId} ${l.clearance}`).join(', ')}`, s.digest, s.digest);
   return { ...g, campaignId: s.campaign.id, revision: s.revision };
 }
@@ -1110,7 +1179,7 @@ export async function syncClearance(d: Deps, ctx: Ctx, target?: CheckTarget): Pr
   if (target && (target.revision !== s.revision || target.digest !== s.digest)) throw new ConflictError('Reload before syncing a newer campaign revision.');
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
   // Never write Published or Clear from a simulated clock: the field reflects real-time clearance.
-  const live = withoutSimulation(s.campaign);
+  const live = authoritative(s.campaign);
   const values = clearanceByIssue(live, analyzeCampaign(live), mappings);
   const updates: { issueId: string; value: string; key: string }[] = [];
   const skipped: { key: string; why: string }[] = [];
@@ -1120,7 +1189,7 @@ export async function syncClearance(d: Deps, ctx: Ctx, target?: CheckTarget): Pr
     else skipped.push({ key, why: 'not visible to you' });
   }
   let fieldId: string | undefined;
-  if (updates.length) fieldId = (await d.jira.setReleaseClearance(updates.map(({ issueId, value }) => ({ issueId, value })))).fieldId;
+  if (updates.length) fieldId = (await d.jira.setReleaseClearance(updates.map(({ issueId, value }) => ({ issueId, value })), ctx.cloudId || undefined)).fieldId;
   const result: ClearanceSync = { at: ctx.now(), revision: s.revision, ...(fieldId ? { fieldId } : {}), updated: updates.map(({ key, value }) => ({ key, value })), skipped };
   await d.kv.set(`clearance:${s.campaign.id}:latest`, result);
   return result;

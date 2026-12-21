@@ -11,7 +11,11 @@ const at = (now: string) => ({ ...ctx(), now: () => now });
 
 async function setup() {
   const deps = { kv: new MemKv(), jira: new FakeJira(), graph: new FakeGraph() };
-  const saved = await svc.saveCampaign(deps, ctx(), loadSample(bundle).campaign, null, 'load sample');
+  // The sample's approvals name a fictional reviewer with no Jira account, which the Jira side does not count.
+  // These tests are about a delivery that is really approved, so the approvals are recorded for an account.
+  const sample = loadSample(bundle).campaign;
+  const campaign = { ...sample, approvals: sample.approvals.map((a) => ({ ...a, reviewer: { ...a.reviewer, accountId: 'acc-reviewer' } })) };
+  const saved = await svc.saveCampaign(deps, ctx(), campaign, null, 'load sample');
   await svc.setMapping(deps, 'sample-livery-reveal', { issueKey: 'LIV-1', deliveryId: 'launch', source: 'manual' });
   await svc.setMapping(deps, 'sample-livery-reveal', { issueKey: 'LIV-2', deliveryId: 'bumper', source: 'manual' });
   return { deps, saved };

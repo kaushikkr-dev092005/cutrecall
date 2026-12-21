@@ -284,7 +284,9 @@ describe('self-declared render evidence is labelled as such', () => {
   it('the validator and the evidence export say when a render is only hash-bound', async () => {
     const c = racing();
     const sha = c.deliveries.find((x) => x.id === 'bumper')!.render!.artifactSha256;
-    const { d, target } = await saved({ ...c, mediaReports: c.mediaReports.filter((r) => r.sha256 !== sha) });
+    // Approved by a recorded account, so the only thing left to say about the bumper is how its render was checked.
+    const approvals = c.approvals.map((a) => ({ ...a, reviewer: { ...a.reviewer, accountId: 'acc-reviewer' } }));
+    const { d, target } = await saved({ ...c, approvals, mediaReports: c.mediaReports.filter((r) => r.sha256 !== sha) });
     const g = await svc.gateCheck(d, at('2026-12-20T12:25:00Z'), 'LIV-2');
     expect(g.allow).toBe(true);
     expect(g.message).toBe(`Sponsor bumper: Clear (${HASH_BOUND_NOTE})`);

@@ -186,8 +186,8 @@ export const forgeJira: JiraPort = {
     );
     return (j.comments ?? []).map((c) => ({ id: c.id, created: c.created, author: c.author?.displayName ?? 'unknown', text: adfText(c.body) }));
   },
-  async setReleaseClearance(updates) {
-    const fieldId = await clearanceFieldId();
+  async setReleaseClearance(updates, siteId) {
+    const fieldId = await clearanceFieldId(siteId);
     const byValue = new Map<string, number[]>();
     for (const u of updates) {
       if (!/^\d+$/.test(u.issueId)) throw new Error(`Invalid work item id ${u.issueId}`);
@@ -225,19 +225,24 @@ export function adfText(body: unknown): string {
   return out.join('').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-let cachedClearanceField: string | null = null;
+/**
+ * Field IDs by site. Module state outlives an invocation and the next invocation may belong to another
+ * site, so nothing here is reused without the site it was read for; a call that names no site reads again.
+ */
+const clearanceFields = new Map<string, string>();
 /** The site-specific ID of this app's "Release clearance" field (module key release-clearance). */
-async function clearanceFieldId(): Promise<string> {
-  if (cachedClearanceField) return cachedClearanceField;
+async function clearanceFieldId(siteId?: string): Promise<string> {
+  const cached = siteId ? clearanceFields.get(siteId) : undefined;
+  if (cached) return cached;
   const fields = await json<{ id: string; key?: string; name?: string; schema?: { custom?: string } }[]>(await api.asApp().requestJira(route`/rest/api/3/field`), 'List fields');
   const f = fields.find((x) => /[/:]release-clearance$/.test(x.schema?.custom ?? '') || (x.key ?? '').endsWith('__release-clearance'));
   if (!f) throw new Error('The Release clearance field is not on this site yet. Run forge install --upgrade, then retry.');
-  cachedClearanceField = f.id;
+  if (siteId) clearanceFields.set(siteId, f.id);
   return f.id;
 }
 
 export const _resetFieldCache = () => {
-  cachedClearanceField = null;
+  clearanceFields.clear();
 };
 
 const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $kinds: [JiraWorkItemHierarchyKind!], $after: String) {

@@ -96,6 +96,23 @@ describe('Release clearance adapter', () => {
     expect(JSON.parse(write.init!.body!)).toEqual({ updates: [{ customField: 'customfield_10077', issueIds: [1, 3], value: 'Hold' }, { customField: 'customfield_10077', issueIds: [2], value: 'Clear' }] });
   });
 
+  it('never reuses one site\'s field ID for another site', async () => {
+    // Module state outlives an invocation and the next one may belong to a different site.
+    let fieldId = 'customfield_10077';
+    responder = (c) => (c.path === '/rest/api/3/field' ? { status: 200, body: [{ id: fieldId, key: 'app__dev__release-clearance' }] } : { status: 204, body: {} });
+    expect((await forgeJira.setReleaseClearance([{ issueId: '1', value: 'Hold' }], 'site-a')).fieldId).toBe('customfield_10077');
+    fieldId = 'customfield_20020';
+    expect((await forgeJira.setReleaseClearance([{ issueId: '9', value: 'Hold' }], 'site-b')).fieldId).toBe('customfield_20020');
+    const writes = calls.filter((c) => c.path.startsWith('/rest/api/3/app/field/value')).map((c) => JSON.parse(c.init!.body!).updates[0].customField);
+    expect(writes).toEqual(['customfield_10077', 'customfield_20020']);
+    // The same site is read once, and a call that names no site is never served from the cache.
+    calls.length = 0;
+    await forgeJira.setReleaseClearance([{ issueId: '1', value: 'Clear' }], 'site-b');
+    expect(calls.filter((c) => c.path === '/rest/api/3/field')).toHaveLength(0);
+    await forgeJira.setReleaseClearance([{ issueId: '1', value: 'Clear' }]);
+    expect(calls.filter((c) => c.path === '/rest/api/3/field')).toHaveLength(1);
+  });
+
   it('explains a missing field and rejects non-numeric issue ids', async () => {
     responder = () => ({ status: 200, body: [{ id: 'summary' }] });
     await expect(forgeJira.setReleaseClearance([{ issueId: '1', value: 'Hold' }])).rejects.toThrow(/forge install --upgrade/);
