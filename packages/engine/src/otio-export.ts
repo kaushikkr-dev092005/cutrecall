@@ -65,26 +65,35 @@ function stackOf(ix: CampaignIndex, e: EditRevision, warnings: string[], path: S
 function trackChildren(ix: CampaignIndex, e: EditRevision, ps: readonly Placement[], warnings: string[], path: Set<string>): { children: Obj[]; end: number } {
   const main = ps.filter((p) => !isHandle(p)).sort((a, b) => a.parentSpan.start - b.parentSpan.start);
   const handle = (occ: string, side: 'head' | 'tail') => ps.find((p) => p.occurrenceId === `${occ}+${side}`);
+  const frames = (p: Placement | undefined) => (p ? p.parentSpan.end - p.parentSpan.start : 0);
+  const dissolve = (inFrames: number, outFrames: number): Obj => ({ OTIO_SCHEMA: 'Transition.1', name: 'Dissolve', transition_type: 'SMPTE_Dissolve', metadata: {}, in_offset: RT(inFrames, e.rate), out_offset: RT(outFrames, e.rate) });
+  const gap = (length: number): Obj => ({ OTIO_SCHEMA: 'Gap.1', metadata: {}, source_range: TR(0, e.rate, length) });
   const children: Obj[] = [];
   let pos = 0;
   main.forEach((p, i) => {
+    const prev = main[i - 1];
+    // Handle frames are blended and force review. Each one is written as a transition so the importer rebuilds it.
+    const tail = prev ? handle(prev.occurrenceId, 'tail') : undefined;
+    const head = handle(p.occurrenceId, 'head');
     if (p.parentSpan.start < pos) {
       warnings.push(`${p.label} (${p.occurrenceId}) overlaps the previous item on ${p.track.name}; it was moved after it, so check its position`);
-    } else if (p.parentSpan.start > pos) children.push({ OTIO_SCHEMA: 'Gap.1', metadata: {}, source_range: TR(0, e.rate, p.parentSpan.start - pos) });
-    // A transition before this item: the previous item's tail handle and this item's head handle meet at its start.
-    const prev = main[i - 1];
-    const tail = prev && prev.parentSpan.end === p.parentSpan.start ? handle(prev.occurrenceId, 'tail') : undefined;
-    const head = handle(p.occurrenceId, 'head');
-    if (head && prev && prev.parentSpan.end !== p.parentSpan.start) warnings.push(`Transition into ${p.label} (${p.occurrenceId}) follows a gap; its handle was not exported`);
-    if ((tail || head) && (prev?.parentSpan.end === p.parentSpan.start || (!prev && head)))
-      children.push({ OTIO_SCHEMA: 'Transition.1', name: 'Dissolve', transition_type: 'SMPTE_Dissolve', metadata: {}, in_offset: RT(head ? head.parentSpan.end - head.parentSpan.start : 0, e.rate), out_offset: RT(tail ? tail.parentSpan.end - tail.parentSpan.start : 0, e.rate) });
+      if (tail || head) warnings.push(`Transition into ${p.label} (${p.occurrenceId}) sits on an overlap; its handle frames were not exported, so review that cut`);
+    } else if (p.parentSpan.start > pos) {
+      // A gap: the previous item fades out before it, this item fades in after it.
+      if (tail) children.push(dissolve(0, frames(tail)));
+      children.push(gap(p.parentSpan.start - pos));
+      if (head) children.push(dissolve(frames(head), 0));
+    } else if (tail || head) children.push(dissolve(frames(head), frames(tail)));
     children.push(itemOf(ix, e, p, warnings, path));
     pos = Math.max(pos, p.parentSpan.start) + (p.parentSpan.end - p.parentSpan.start);
   });
-  // A transition after the last item.
+  // A fade out after the last item. The importer clips handles to the track, so the track must extend over it.
   const last = main.at(-1);
   const tail = last ? handle(last.occurrenceId, 'tail') : undefined;
-  if (tail) children.push({ OTIO_SCHEMA: 'Transition.1', name: 'Dissolve', transition_type: 'SMPTE_Dissolve', metadata: {}, in_offset: RT(0, e.rate), out_offset: RT(tail.parentSpan.end - tail.parentSpan.start, e.rate) });
+  if (tail) {
+    children.push(dissolve(0, frames(tail)), gap(frames(tail)));
+    pos += frames(tail);
+  }
   const orphan = ps.filter((p) => isHandle(p) && !main.some((m) => p.occurrenceId.startsWith(`${m.occurrenceId}+`)));
   for (const p of orphan) warnings.push(`Transition handle ${p.occurrenceId} has no clip; not exported`);
   return { children, end: pos };

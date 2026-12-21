@@ -24,6 +24,8 @@ export interface Rect {
  * offset do not change the bits, so limited-range and full-range sources hash alike.
  */
 export function dhashPixels(data: ArrayLike<number>, width: number, height: number, channels: 3 | 4 = 4, crop?: Rect): string {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) throw new RangeError('Image size must be whole positive numbers');
+  if (data.length < width * height * channels) throw new RangeError('Pixel data is shorter than the stated image size');
   const r = crop ?? { x: 0, y: 0, w: width, h: height };
   if (r.w < 9 || r.h < 8 || r.x < 0 || r.y < 0 || r.x + r.w > width || r.y + r.h > height) throw new RangeError('Region too small or outside the image');
   const gw = 9, gh = 8;
@@ -137,6 +139,8 @@ export function proposeFromStill(c: Campaign, hash: string, source: { asset: str
   if (!a) throw new Error(`Source ${source.asset} is not in this campaign`);
   const r = c.mediaReports.find((m) => m.sha256 === a.sha256);
   if (!r?.dhash) throw new Error(`No frame hashes for ${source.asset}; run the media helper first`);
+  if (!/^[0-9a-f]{16}$/.test(hash)) throw new RangeError('Expected a 16-hex-digit dHash');
+  if (!Number.isInteger(source.frame) || source.frame < 0 || source.frame >= r.dhash.length) throw new RangeError(`Frame ${source.frame} is outside ${source.asset} (0–${r.dhash.length - 1})`);
   const dist = (i: number) => Math.min(...frameHashes(r, i).map((h) => hamming(hash, h.hash)));
   const threshold = o.threshold ?? Math.min(10, dist(source.frame) + 2);
   let start = source.frame, end = source.frame + 1;
