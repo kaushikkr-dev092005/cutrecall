@@ -27,9 +27,9 @@ The five cuts were chosen to include: a cut that uses the whole restricted shot;
 |---|---|---|
 | Pixel judge (`tools/validation-pixels.py`) | The source clip and the five renders | Python and FFmpeg only, no CutRecall code. A cut frame is restricted when its RGB pixels are byte-identical to a restricted source frame. Every frame of every cut. |
 | Sonnet (hosted vision model), fresh context | 65 numbered contact sheets: every frame of the restricted shot and of every cut | Viewed the sheets and wrote ranges. It was told to open no other folder and run no analysis code; its kit folder held no answers. Its times per cut are its own rough estimates. |
-| Qwen4 (owner's own gateway) | A strip of three restricted frames and one cut frame per question | Answers yes or no per frame: every 15th frame plus the last, then a binary search where neighbouring answers differ. Still running when this was written: its first cut matched CutRecall exactly (0–9); the rest will be added. |
+| Qwen4 (owner's own gateway), stopped early | A strip of three restricted frames and one cut frame per question | Answers yes or no per frame: every 15th frame plus the last, then a binary search where neighbouring answers differ. Stopped by the owner after 102 frames because it needed about a minute per frame. It is **not counted as a labeller** below. What it had finished agreed with CutRecall: Cut 1 restricted at 0–9 exactly, Cut 2 and Cut 3 none. On Cut 4 it had answered 24 of 29 samples: yes at every sample from 90 to 240 and no at the others it reached (0, 15, 30, 45, 60, 75, 255, 270, 300, 315, 330, 360, 375), consistent with CutRecall's 82–249 at that sampling step; the boundaries were not refined. Cut 5 was not started. |
 
-None of the three read a timeline, a CutRecall frame hash or any CutRecall result. The person who built the study (and so knew the answers) is not a labeller.
+None of them read a timeline, a CutRecall frame hash or any CutRecall result. The results below are from the two labellers that covered all five cuts. The person who built the study (and so knew the answers) is not a labeller.
 
 ## Results
 
@@ -90,7 +90,7 @@ Corrected timeline of teaser with the old movie: **Stale export**. With the new 
 - The cuts were designed and rendered by the same tooling that runs CutRecall, by someone who knew the answers. The labellers did not, but the cuts are not real editorial work and the timelines did not come from an editing application.
 - Every boundary of the restricted footage in these cuts falls on a hard cut, which is the easy case for a labeller looking at pictures. A restriction that starts or ends inside a continuous shot would be much harder to label by eye.
 - The renders are lossless. A lossy delivery cannot be checked by exact pixel match; that is what the cropped-copy rows are for, and the off-centre crop row shows where perceptual search fails.
-- The Qwen judge samples every 15th frame, so a restricted stretch shorter than that in the middle of a cut could fall between its samples.
+- The Qwen judge was stopped before it finished, so its partial answers are reported for information only. Its protocol samples every 15th frame, so a restricted stretch shorter than that in the middle of a cut could fall between its samples.
 - The Sonnet judge's adherence to its rules (pictures only, no other folder) is as it reported; its 68 tool calls match 65 sheets, one index file and its two clock readings and answer file.
 - The film shows third-party liveries and marks. Whether any of this footage may be published with the project is the owner's decision; none of it is committed here.
 
