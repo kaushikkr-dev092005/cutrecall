@@ -58,6 +58,21 @@ test('a saved project that cannot be analysed opens the library with a message, 
   await expect(page.getByTestId('ship-count')).toContainText('on hold');
 });
 
+test('a project that cannot be analysed can be replaced by a fresh sample and saved over', async ({ page }) => {
+  const broken = racing();
+  const corrupt: Campaign = { ...broken, deliveries: broken.deliveries.map((d, i) => (i ? d : { ...d, publishAt: 'garbage' })) };
+  await page.addInitScript((saved) => { if (!localStorage.getItem('cutrecall.local.v1')) localStorage.setItem('cutrecall.local.v1', JSON.stringify(saved)); }, savedState(corrupt, 3));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('could not be analysed');
+  await page.getByTestId('load-racing').click();
+  await expect(page.getByTestId('ship-count')).toContainText('2 on hold');
+  await expect(page.getByTestId('save')).toBeEnabled();
+  await saveThroughDialog(page);
+  await expect(page.getByText('Rev 4')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('ship-count')).toContainText('2 on hold');
+});
+
 test('the issue panel survives a malformed response and offers a retry after a failed call', async ({ page }) => {
   await installBridge(page, {
     context: { moduleKey: 'cutrecall-issue-panel', extension: { issue: { key: 'TEST-12' } } },

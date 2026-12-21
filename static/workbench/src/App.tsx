@@ -69,7 +69,8 @@ function Workbench({ siteUrl }: { siteUrl?: string }) {
   const [pending, setPending] = useState<{ file: string; importFile: boolean; reset: boolean } | null>(null);
   const [generation, setGeneration] = useState(0);
   const open = async (file: string, importFile = false, reset = false, discard = false) => {
-    const same = SAMPLES.find(x => x.file === file)?.id === s.working?.id;
+    // A saved project that cannot be analysed is never "resumed": opening it again loads a fresh copy that can be saved over it.
+    const same = SAMPLES.find(x => x.file === file)?.id === s.working?.id && !!s.analysis;
     if ((!same || reset) && s.dirty && !discard) {
       setPending({ file, importFile, reset });
       return;
@@ -127,7 +128,10 @@ function Studio({ s, siteUrl, home, open, importing }: { s: SessionApi; siteUrl?
   const lift = r?.before ? describeInstant(parseInstant(r.before), c.zone) : null;
   const submitted = s.pendingGraph?.campaign ?? c;
   const changes = s.saved ? diff(s.saved.campaign, submitted) : [];
-  const baseline = useMemo(() => s.saved && s.dirty ? analyzeCampaign(s.saved.campaign) : null, [s.saved, s.dirty]);
+  const baseline = useMemo(() => {
+    if (!s.saved || !s.dirty) return null;
+    try { return analyzeCampaign(s.saved.campaign); } catch { return null; } // a saved revision that cannot be analysed has no baseline to compare with
+  }, [s.saved, s.dirty]);
   const changesToHolds = baseline && !preview ? a.deliveries.filter(d => d.status === 'hold' &&
     baseline.deliveries.find(x => x.delivery.id === d.delivery.id)?.status !== 'hold') : [];
   const select = (id: string, f: number | null = null) => { setSel(id); setFrame(f); };
