@@ -131,7 +131,7 @@ function toMarkdown(c: Campaign, r: EvidenceReport, a: CampaignAnalysis): string
   for (const d of a.deliveries) {
     L.push('', `### ${d.delivery.label}: ${d.label}`, '', d.headline);
     for (const v of d.violations) L.push(`- Source frames ${v.sourceFrames.map(inclusiveLabel).join(', ')} → output ${v.outputSpans.map(inclusiveLabel).join(', ')} (${v.certainty}). ${pathSummary(v.path)}`);
-    if (d.delivery.render) L.push(`- Render SHA-256 \`${d.delivery.render.artifactSha256}\``);
+    if (d.delivery.render) L.push(`- Render SHA-256 \`${d.delivery.render.artifactSha256}\``, `- Render check: ${d.verification.label}. ${d.verification.message}`);
     if (d.delivery.jira) L.push(`- Jira ${d.delivery.jira.key}${d.delivery.jira.removed ? ' (link removed)' : ''}`);
     for (const x of d.reasons) L.push(`- ${x}`);
     L.push('', 'Checked:');

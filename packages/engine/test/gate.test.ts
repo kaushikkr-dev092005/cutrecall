@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeCampaign, attachRender, linkDelivery, setDeliveryEdit, clearanceByIssue, releaseGate, setAsOf, setRestrictionSpan, type WorkLink } from '../src/index.ts';
+import { analyzeCampaign, attachRender, buildEvidence, linkDelivery, setDeliveryEdit, clearanceByIssue, releaseGate, setAsOf, setRestrictionSpan, type WorkLink } from '../src/index.ts';
 import { racing } from './helpers.ts';
 
 const map: WorkLink[] = [
@@ -79,4 +79,43 @@ it('derives direct sample render provenance from the imported alternate and veri
   const fixed = attachRender(setDeliveryEdit(linked, 'teaser', movie.edit), 'teaser', movie.sha256, movie.fileName!, 'editor', campaign.mediaReports[0]!.generatedAt);
   expect(analyzeCampaign(fixed).deliveries.find(d => d.delivery.id === 'teaser')!.verification)
     .toMatchObject({ state: 'decoded-match', framesCompared: 84 });
+});
+
+describe('render evidence that is only a manifest claim', () => {
+  // Without the bumper render's decoded media report, the file is bound to its timeline by SHA-256 only.
+  const hashBound = () => {
+    const c = racing().campaign;
+    const sha = c.deliveries.find((d) => d.id === 'bumper')!.render!.artifactSha256;
+    return { ...c, mediaReports: c.mediaReports.filter((r) => r.sha256 !== sha) };
+  };
+  const WORDING = 'render is hash-bound only: its SHA-256 matches a render manifest, but its frames were not decoded, so its content is the manifest\'s claim';
+
+  it('says so in the gate message when it allows the transition', () => {
+    const c = hashBound();
+    expect(analyzeCampaign(c).deliveries.find((d) => d.delivery.id === 'bumper')!.verification.state).toBe('hash-bound');
+    const g = releaseGate(c, 'KAN-2', { now: '2026-12-20T17:55:00+05:30', mappings: map });
+    expect(g.allow).toBe(true);
+    expect(g.message).toBe(`Sponsor bumper: Clear (${WORDING})`);
+  });
+
+  it('says so in a refusal too', () => {
+    const c = hashBound();
+    const g = releaseGate({ ...c, approvals: c.approvals.filter((a) => a.deliveryId !== 'bumper') }, 'KAN-2', { now: '2026-12-20T17:55:00+05:30', mappings: map });
+    expect(g.allow).toBe(false);
+    expect(g.message).toContain(`approval of the verified render before publishing. The ${WORDING}.`);
+  });
+
+  it('does not say so for a decoded match', () => {
+    const g = releaseGate(racing().campaign, 'KAN-2', { now: '2026-12-20T17:55:00+05:30', mappings: map });
+    expect(g.message).toBe('Sponsor bumper: Clear');
+  });
+
+  it('says so in the evidence report', () => {
+    const c = hashBound();
+    const a = analyzeCampaign(c);
+    const { json, markdown } = buildEvidence(c, a, undefined, { generatedAt: '2026-12-20T12:00:00Z' });
+    const bumper = json.deliveries.find((d) => (d as { id: string }).id === 'bumper') as { render: { state: string; label: string; message: string } };
+    expect(bumper.render).toMatchObject({ state: 'hash-bound', label: 'Hash-bound render', message: expect.stringContaining('Pixels were not decoded, so content is trusted from the manifest') });
+    expect(markdown).toContain('- Render check: Hash-bound render. Byte-identical to a known render of this exact timeline. Pixels were not decoded, so content is trusted from the manifest.');
+  });
 });

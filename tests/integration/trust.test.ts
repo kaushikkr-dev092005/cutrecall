@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as svc from '../../backend/service.ts';
 import * as rovo from '../../backend/rovo.ts';
-import { EMPTY_FINDINGS_DIGEST, analyzeCampaign, approve, campaignDigest, linkDelivery, loadSample, pictureDigest, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
+import { EMPTY_FINDINGS_DIGEST, HASH_BOUND_NOTE, analyzeCampaign, approve, campaignDigest, linkDelivery, loadSample, pictureDigest, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
 import { FakeGraph, FakeJira, MemKv, ctx } from './fakes.ts';
 import { UserError } from '../../backend/ports.ts';
 
@@ -277,5 +277,18 @@ describe('approvals are bound to the signed-in account at save', () => {
     const proposed = approve(simulated, 'bumper', { name: 'R' }, 'picture', WHEN);
     // The bumper has no findings either way, so the simulated approval binds the same subject.
     await expect(svc.saveReviewedCampaign(d, ctx(), proposed, s.revision, 'approve')).resolves.toMatchObject({ revision: s.revision + 1 });
+  });
+});
+
+describe('self-declared render evidence is labelled as such', () => {
+  it('the validator and the evidence export say when a render is only hash-bound', async () => {
+    const c = racing();
+    const sha = c.deliveries.find((x) => x.id === 'bumper')!.render!.artifactSha256;
+    const { d, target } = await saved({ ...c, mediaReports: c.mediaReports.filter((r) => r.sha256 !== sha) });
+    const g = await svc.gateCheck(d, at('2026-12-20T12:25:00Z'), 'LIV-2');
+    expect(g.allow).toBe(true);
+    expect(g.message).toBe(`Sponsor bumper: Clear (${HASH_BOUND_NOTE})`);
+    const { markdown } = await svc.evidence(d, ctx(), target);
+    expect(markdown).toContain('- Render check: Hash-bound render. Byte-identical to a known render of this exact timeline. Pixels were not decoded, so content is trusted from the manifest.');
   });
 });

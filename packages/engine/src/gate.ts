@@ -56,7 +56,12 @@ export interface GateLine {
   readonly clearance: Clearance;
   readonly blocks: boolean;
   readonly reason: string;
+  /** Present when the attached render is bound by SHA-256 to a manifest but its frames were never decoded. */
+  readonly renderNote?: string;
 }
+
+/** Manifests and media reports are self-declared. Say plainly when nothing was decoded. */
+export const HASH_BOUND_NOTE = "render is hash-bound only: its SHA-256 matches a render manifest, but its frames were not decoded, so its content is the manifest's claim";
 
 export interface GateDecision {
   readonly allow: boolean;
@@ -126,6 +131,7 @@ function lineFor(c: Campaign, a: CampaignAnalysis, d: DeliveryAnalysis, now: str
       reason = `${name} is planned for ${planned}. Publishing it now would show restricted frames at output ${out} while the restriction still applies. Wait for the planned time or repair the cut.`;
     }
   }
+  if (d.verification.state === 'hash-bound') return { deliveryId: d.delivery.id, label: name, clearance, blocks, reason: `${reason} The ${HASH_BOUND_NOTE}.`, renderNote: HASH_BOUND_NOTE };
   return { deliveryId: d.delivery.id, label: name, clearance, blocks, reason };
 }
 
@@ -140,7 +146,7 @@ export function releaseGate(c: Campaign, issueKey: string, o: { now: string; map
   const a = planning ? o.analysis! : analyzeCampaign(live);
   const lines = ds.map((d) => lineFor(live, a, a.deliveries.find((x) => x.delivery.id === d.id)!, o.now));
   const blocking = lines.filter((l) => l.blocks);
-  if (!blocking.length) return { allow: true, message: lines.map((l) => `${l.label}: ${l.clearance}`).join('; '), lines, checkedAt: o.now };
+  if (!blocking.length) return { allow: true, message: lines.map((l) => `${l.label}: ${l.clearance}${l.renderNote ? ` (${l.renderNote})` : ''}`).join('; '), lines, checkedAt: o.now };
   const text = `CutRecall release gate: ${blocking.map((l) => l.reason).join(' ')}`;
   return { allow: false, message: text.length > 1500 ? text.slice(0, 1497) + '…' : text, lines, checkedAt: o.now };
 }
