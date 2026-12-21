@@ -90,6 +90,17 @@ describe('forgeKv', () => {
     expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
   });
 
+  it('falls back to the message when the client gives only a generic code', async () => {
+    // The real client always sets a code; UNKNOWN_ERROR when the response body has none.
+    kvsFailure = () => kvsApiError('BAD_REQUEST', 'Key already exists', 400);
+    expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
+    kvsFailure = () => kvsApiError('UNKNOWN_ERROR', 'The key exists', 400);
+    expect(await forgeKv.setIfAbsent('a', 1)).toBe(false);
+    const generic = kvsApiError('UNKNOWN_ERROR', 'Unexpected error in Forge KVS API', 400);
+    kvsFailure = () => generic;
+    await expect(forgeKv.setIfAbsent('a', 1)).rejects.toBe(generic);
+  });
+
   it('rethrows every other storage error, including one whose message mentions a missing key', async () => {
     for (const e of [
       kvsApiError('KEY_NOT_FOUND', 'Key does not exist', 404),

@@ -11,13 +11,14 @@ import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject,
  */
 function keyExists(e: unknown): boolean {
   const err = e as { code?: unknown; message?: unknown; responseDetails?: { status?: unknown } } | null;
-  const code = typeof err?.code === 'string' ? err.code.toUpperCase() : undefined;
-  const status = err?.responseDetails?.status;
-  if (code !== undefined) {
-    if (/NOT_FOUND|NOT_EXIST/.test(code)) return false;
-    return /EXISTS?\b|EXISTS?_|ALREADY/.test(code) || status === 409 || status === 412;
-  }
-  if (status === 409 || status === 412) return true;
+  const code = typeof err?.code === 'string' ? err.code.toUpperCase() : '';
+  const status = typeof err?.responseDetails?.status === 'number' ? err.responseDetails.status : undefined;
+  // 1. A known conflict code or status.
+  if (!/NOT_FOUND|NOT_EXIST/.test(code) && (/EXISTS?\b|EXISTS?_|ALREADY/.test(code) || status === 409 || status === 412)) return true;
+  // 2. A known unrelated failure: never mistake it for a held key.
+  if (/NOT_FOUND|NOT_EXIST|PERMISSION|DENIED|UNAUTHORI|FORBIDDEN|LIMIT|THROTTL|INTERNAL|UNAVAILABLE|TIMEOUT/.test(code)) return false;
+  if (status !== undefined && ([401, 403, 404, 429].includes(status) || status >= 500)) return false;
+  // 3. Anything else (no code, UNKNOWN_ERROR, BAD_REQUEST, ...): the message decides.
   const message = String(err?.message ?? '');
   return /exist/i.test(message) && !/(not|n't|never) exist/i.test(message);
 }

@@ -160,6 +160,16 @@ describe('locks left by a killed function expire', () => {
     expect(await svc.setMapping({ kv }, ID, { issueKey: 'LIV-1', deliveryId: 'launch', source: 'manual' }, undefined, at(200_000))).toHaveLength(1);
   });
 
+  it('still clears such a lock when the attempts are further apart than the store expiry of lock keys', async () => {
+    let storeNow = T0;
+    const { kv } = await saved(new MemKv(() => storeNow));
+    await kv.set(`mappings:${ID}:lock`, true);
+    storeNow = T0 + 1_000;
+    await expect(svc.setMapping({ kv }, ID, { issueKey: 'LIV-1', deliveryId: 'launch', source: 'manual' }, undefined, at(1_000))).rejects.toThrow(/Another mapping/);
+    storeNow = T0 + 3_600_000;
+    expect(await svc.setMapping({ kv }, ID, { issueKey: 'LIV-1', deliveryId: 'launch', source: 'manual' }, undefined, at(3_600_000))).toHaveLength(1);
+  });
+
   it('the in-memory store models TTL expiry when given a clock', async () => {
     let now = 0;
     const kv = new MemKv(() => now);

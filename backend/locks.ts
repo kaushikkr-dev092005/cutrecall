@@ -53,8 +53,9 @@ const identity = (held: unknown) => {
 async function takenAt(kv: Kv, key: string, held: unknown, owner: LockOwner): Promise<number> {
   const at = Date.parse(String((held as Partial<LockRecord> | null)?.at));
   if (Number.isFinite(at)) return at;
+  // No store expiry here: a re-seen marker would restart the clock and the old lock would never clear.
   const seenKey = `${key}:seen:${identity(held)}`;
-  await kv.setIfAbsent(seenKey, { at: owner.now() }, ttl);
+  await kv.setIfAbsent(seenKey, { at: owner.now() });
   const seen = Date.parse(String((await kv.get<{ at?: string }>(seenKey))?.at));
   return Number.isFinite(seen) ? seen : Date.parse(owner.now());
 }
