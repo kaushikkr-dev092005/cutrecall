@@ -806,6 +806,27 @@ function bindings(c?: Campaign) {
   });
 }
 
+/** Every Jira key a campaign links a delivery to. Each is bound to the campaign so the validator can find it. */
+const linkedKeys = (c: Campaign) => [...new Set([...c.deliveries, ...(c.pendingDeliveries ?? [])].flatMap(x => x.jira?.key ? [x.jira.key] : []))];
+
+/** Refuse before anything is written: a work item gates exactly one campaign. */
+async function requireOwnLinks(d: Deps, c: Campaign) {
+  for (const key of linkedKeys(c)) {
+    const owner = await d.kv.get<string>('mapped-campaign:' + key);
+    if (owner !== undefined && owner !== c.id) throw new UserError(`Work item ${key} already belongs to another campaign. Choose a different work item.`);
+  }
+}
+
+/** After a committed save. Returns keys another campaign claimed in the meantime; the save itself stands. */
+async function bindLinks(d: Deps, c: Campaign): Promise<string[]> {
+  const lost: string[] = [];
+  for (const key of linkedKeys(c)) {
+    const binding = 'mapped-campaign:' + key;
+    if (!(await d.kv.setIfAbsent(binding, c.id)) && await d.kv.get<string>(binding) !== c.id) lost.push(key);
+  }
+  return lost;
+}
+
 /** The only workbench save path. A graph preview is a separate, server-rebuilt revision. */
 export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, expected: number | null, action: string, review?: GraphReview) {
   const proposed = validateCampaign(input);
@@ -815,7 +836,10 @@ export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, ex
   if (!review) {
     if (promoted || bindings(prior?.campaign) !== bindings(proposed)) throw new ConflictError(retry);
     await requireSources(d.jira, proposed);
-    return saveCampaign(d, ctx, proposed, expected, action);
+    await requireOwnLinks(d, proposed);
+    const saved = await saveCampaign(d, ctx, proposed, expected, action);
+    const unbound = await bindLinks(d, proposed);
+    return { ...saved, ...(unbound.length ? { unbound } : {}) };
   }
   if (!prior || prior.revision !== expected || typeof review.reference !== 'string') throw new ConflictError(retry);
   const { run, changed, projection } = await recheckGraph(d, ctx, review.reference).catch(() => {
@@ -827,8 +851,10 @@ export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, ex
     throw new ConflictError('Linked work changed or the preview is incomplete. ' + retry);
   }
   await requireSources(d.jira, projection);
+  await requireOwnLinks(d, projection);
   const saved = await saveCampaign(d, ctx, projection, expected, `graph.confirmed · read ${run.at}`);
-  return { ...saved, graphReadAt: run.at };
+  const unbound = await bindLinks(d, projection);
+  return { ...saved, graphReadAt: run.at, ...(unbound.length ? { unbound } : {}) };
 }
 
 export async function reviewMapping(d: Deps, ctx: Ctx, p: SavedTarget & { issueKey: string; deliveryId: string }) {
@@ -919,10 +945,18 @@ export async function evidence(d: Deps, ctx: Ctx, target: SavedTarget, requested
 
 async function campaignForIssue(d: Deps, issueKey: string) {
   const id = await d.kv.get<string>('mapped-campaign:' + issueKey);
-  if (!id) return currentCampaign(d); // older installations have no reverse mapping
-  const saved = await loadCampaign(d, id);
-  if (!saved) throw new UserError('The project for this mapped work item cannot be loaded.');
-  return saved;
+  if (id) {
+    const saved = await loadCampaign(d, id);
+    if (!saved) throw new UserError('The project for this mapped work item cannot be loaded.');
+    return saved;
+  }
+  // Older installations saved links without a reverse binding. Use the last saved campaign only when it
+  // names this work item itself; an unrelated work item is not judged by whichever project was saved last.
+  const current = await currentCampaign(d);
+  if (!current) return null;
+  if (linkedKeys(current.campaign).includes(issueKey)) return current;
+  const mappings = (await d.kv.get<WorkLink[]>(`mappings:${current.campaign.id}`)) ?? [];
+  return mappings.some(m => m.issueKey === issueKey) ? current : null;
 }
 
 /** What the issue panel shows for one work item. */
@@ -952,7 +986,7 @@ export async function issueContext(d: Deps, issueKey: string, ctx?: Ctx) {
  */
 export async function gateCheck(d: Deps, ctx: Ctx, issueKey: string): Promise<GateDecision & { campaignId?: string; revision?: number }> {
   const s = await campaignForIssue(d, issueKey);
-  if (!s) return { allow: true, message: 'No CutRecall campaign is saved on this site.', lines: [], checkedAt: ctx.now() };
+  if (!s) return { allow: true, message: `${issueKey} is not linked to a CutRecall delivery.`, lines: [], checkedAt: ctx.now() };
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
   if (!mappings.some(m => m.issueKey === issueKey) && !s.campaign.deliveries.some(x => x.jira?.key === issueKey) &&
       await d.kv.get('mapped-campaign:' + issueKey)) {

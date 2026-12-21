@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as svc from '../../backend/service.ts';
 import * as rovo from '../../backend/rovo.ts';
-import { loadSample, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
+import { linkDelivery, loadSample, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
 import { FakeGraph, FakeJira, MemKv, ctx } from './fakes.ts';
 import { UserError } from '../../backend/ports.ts';
 
@@ -142,5 +142,54 @@ describe('validateCampaign at the trust boundary', () => {
     bad((c) => ({ ...c, approvals: [c.approvals[0]!, c.approvals[0]!] }), /approvals\[1\]\.id/);
     bad((c) => ({ ...c, approvals: [{ ...c.approvals[0]!, reviewer: { name: 'x'.repeat(600) } }] }), /approvals\[0\]\.reviewer\.name/);
     bad((c) => ({ ...c, edits: c.edits.map((e, i) => (i === 0 ? { ...e, placements: e.placements.map((p) => ({ ...p, mapping: { kind: 'linear', s0: { num: 0, den: 1 }, r: { num: 1, den: 0 } } })) } : e)) }), /edits\[0\]\.placements\[0\]\.mapping\.r/);
+  });
+});
+
+describe('the validator finds the campaign through the work item, not the last save', () => {
+  const linked = (id: string, key: string) => linkDelivery({ ...racing(), id }, 'launch', key, 'manual');
+  /** A campaign whose launch is linked to `key`, saved and then re-saved through the reviewed save path. */
+  async function bound(d: svc.Deps, id: string, key: string) {
+    const first = await svc.saveCampaign(d, ctx(), linked(id, key), null, 'import');
+    return svc.saveReviewedCampaign(d, ctx(), { ...linked(id, key), label: 'Reviewed' }, first.revision, 'save');
+  }
+
+  it('a saved Jira link binds the work item to its campaign, so a later save elsewhere cannot redirect the gate', async () => {
+    const d = deps();
+    await bound(d, 'campaign-a', 'LIV-7');
+    expect(await d.kv.get('mapped-campaign:LIV-7')).toBe('campaign-a');
+    await svc.saveReviewedCampaign(d, ctx(), { ...racing(), id: 'campaign-b' }, null, 'load');
+    expect(await d.kv.get('campaign:current')).toBe('campaign-b');
+    const g = await svc.gateCheck(d, at('2026-12-20T11:00:00Z'), 'LIV-7');
+    expect(g.allow).toBe(false);
+    expect(g.campaignId).toBe('campaign-a');
+  });
+
+  it('refuses to save a link to a work item that belongs to another campaign, and commits nothing', async () => {
+    const d = deps();
+    await bound(d, 'campaign-a', 'LIV-7');
+    const first = await svc.saveCampaign(d, ctx(), linked('campaign-b', 'LIV-7'), null, 'import');
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...linked('campaign-b', 'LIV-7'), label: 'x' }, first.revision, 'save')).rejects.toThrow(/already belongs to another campaign/);
+    expect((await svc.loadCampaign(d, 'campaign-b'))!.revision).toBe(first.revision);
+    expect(await d.kv.get('mapped-campaign:LIV-7')).toBe('campaign-a');
+  });
+
+  it('lets an unrelated unmapped work item through whatever was saved last', async () => {
+    const d = deps();
+    await bound(d, 'campaign-a', 'LIV-7');
+    await svc.saveReviewedCampaign(d, ctx(), { ...racing(), id: 'campaign-b' }, null, 'load');
+    expect((await svc.gateCheck(d, at('2026-12-20T11:00:00Z'), 'LIV-77')).allow).toBe(true);
+  });
+
+  it('refuses a work item the system knows is mapped when its campaign cannot be loaded', async () => {
+    const d = deps();
+    await d.kv.set('mapped-campaign:LIV-8', 'campaign-gone');
+    await expect(svc.gateCheck(d, at('2026-12-20T11:00:00Z'), 'LIV-8')).rejects.toThrow(/cannot be loaded/);
+  });
+
+  it('still checks a link saved before reverse bindings existed, when it is in the current campaign', async () => {
+    const d = deps();
+    await svc.saveCampaign(d, ctx(), linked('legacy', 'LIV-9'), null, 'import');
+    expect(await d.kv.get('mapped-campaign:LIV-9')).toBeUndefined();
+    expect((await svc.gateCheck(d, at('2026-12-20T11:00:00Z'), 'LIV-9')).allow).toBe(false);
   });
 });
