@@ -150,7 +150,10 @@ export function useSession() {
     setSaving(false);
     setConflict(!r.ok && r.code === 'conflict');
     if (r.ok) {
-      setSaved({ campaign: submitted, revision: r.data.revision, digest: r.data.digest });
+      // The server stamps new approvals with the signed-in account. Hold exactly the stored revision.
+      const stored = r.data.approvals ? { ...submitted, approvals: r.data.approvals } : submitted;
+      setSaved({ campaign: stored, revision: r.data.revision, digest: r.data.digest });
+      if (stored !== submitted) setWorking((w) => (w === submitted ? stored : w));
       if (pendingGraph) {
         setPendingGraph(null);
         setUndo(u => u.filter(x => x.graph === pendingGraph).map(x => ({ ...x, graph: null })));

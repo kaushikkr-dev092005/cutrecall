@@ -9,7 +9,7 @@ import { campaignDigest, type Campaign } from '@cutrecall/engine';
 export type Integration = 'verified' | 'unverified' | 'disconnected' | 'failed';
 export type Out<T> = { ok: true; data: T } | { ok: false; error: string; code: string };
 
-type SaveResult = { revision: number; digest: string; graphReadAt?: string; clearance?: { error?: string } };
+type SaveResult = { revision: number; digest: string; graphReadAt?: string; clearance?: { error?: string }; approvals?: Campaign['approvals'] };
 
 export interface Backend {
   readonly kind: 'forge' | 'local';

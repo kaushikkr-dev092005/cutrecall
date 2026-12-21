@@ -35,7 +35,7 @@ import {
   type WorkLink,
 } from '../packages/engine/src/index.ts';
 import { ConflictError, UserError, type ConfluencePort, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
-import { withoutSimulation, parseInstant } from '../packages/engine/src/index.ts';
+import { withoutSimulation, parseInstant, pictureDigest, type Approval, type CampaignAnalysis } from '../packages/engine/src/index.ts';
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
 import { acquireLock, releaseLock, stillHeld } from './locks.ts';
@@ -827,10 +827,63 @@ async function bindLinks(d: Deps, c: Campaign): Promise<string[]> {
   return lost;
 }
 
+const SUBJECT_KEYS = ['editKey', 'pictureDigest', 'artifactSha256', 'publishAt', 'findingsDigest'] as const;
+
+/**
+ * Bind approvals at the server. One recorded in the prior revision may be kept or removed, never edited.
+ * A new one is recorded for the signed-in account, must name the exact subject the server computes for
+ * its delivery in this campaign on real time, and the delivery must be approvable (the ops.approve rule).
+ * Returns the approvals to store; the bundled approvals of a sample campaign are kept on its first save.
+ */
+function bindApprovals(ctx: Ctx, prior: Campaign | undefined, proposed: Campaign): Approval[] {
+  if (!prior && proposed.synthetic) return [...proposed.approvals];
+  const recorded = new Map((prior?.approvals ?? []).map(a => [a.id, a]));
+  const simulated = proposed.asOf ? ' Approvals are checked on real time: return to planning, review and approve again.' : '';
+  let analysis: CampaignAnalysis | undefined;
+  return proposed.approvals.map((a, i) => {
+    const field = `approvals[${i}]`;
+    const old = recorded.get(a.id);
+    if (old) {
+      if (digestOf(a) === digestOf(old)) return old;
+      // A client that has not adopted the stored record resubmits it without the stamped account.
+      const restored = { ...a, reviewer: { ...a.reviewer, accountId: old.reviewer.accountId } };
+      if (a.reviewer.accountId === undefined && old.reviewer.accountId !== undefined && digestOf(restored) === digestOf(old)) return old;
+      throw new UserError(`${field} (${a.id}) differs from the recorded approval. An approval can be kept or removed, not edited.`);
+    }
+    if (!ctx.accountId) throw new UserError('Approvals must be recorded by a signed-in user.');
+    if (a.reviewer.accountId !== undefined && a.reviewer.accountId !== ctx.accountId) {
+      throw new UserError(`${field}.reviewer.accountId must be your own account. CutRecall records approvals for the signed-in user only.`);
+    }
+    analysis ??= analyzeCampaign(withoutSimulation(proposed));
+    const d = analysis.deliveries.find(x => x.delivery.id === a.deliveryId);
+    if (!d) throw new UserError(`${field}.deliveryId names no delivery in this campaign.`);
+    const name = d.delivery.label;
+    if (a.decision === 'approved') {
+      if (d.status === 'hold' || d.status === 'takedown-required' || d.status === 'review-required') throw new UserError(`${field}: Cannot approve ${name}: ${d.label} (${d.headline}).${simulated}`);
+      if (!d.verification.ok) throw new UserError(`${field}: Cannot approve ${name}: ${d.verification.label}. ${d.verification.message}`);
+    }
+    const edit = analysis.index.edit(d.editKey);
+    const expected: Record<(typeof SUBJECT_KEYS)[number], string | undefined> = {
+      editKey: d.editKey, pictureDigest: edit ? pictureDigest(edit) : undefined, artifactSha256: d.delivery.render?.artifactSha256,
+      publishAt: d.delivery.publishAt, findingsDigest: d.findingsDigest,
+    };
+    for (const k of SUBJECT_KEYS) {
+      if (!a.subject[k]) throw new UserError(`${field}.subject.${k} is missing. An approval must name the timeline, picture, render, schedule and findings the reviewer saw.`);
+      if (a.subject[k] !== expected[k]) throw new UserError(`${field}.subject.${k} does not match what CutRecall computes for ${name}. Review the current render and approve again.${simulated}`);
+    }
+    return { ...a, reviewer: { ...a.reviewer, accountId: ctx.accountId } };
+  });
+}
+
 /** The only workbench save path. A graph preview is a separate, server-rebuilt revision. */
 export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, expected: number | null, action: string, review?: GraphReview) {
-  const proposed = validateCampaign(input);
-  const prior = await authorized(d, ctx, proposed.id);
+  const submitted = validateCampaign(input);
+  const prior = await authorized(d, ctx, submitted.id);
+  // Server-stamped approvals change the stored digest. Store them, and return them so the client holds
+  // exactly the saved revision. The graph branch below compares digests after this normalisation.
+  const approvals = bindApprovals(ctx, prior?.campaign, submitted);
+  const stamped = digestOf(approvals) !== digestOf(submitted.approvals);
+  const proposed: Campaign = stamped ? { ...submitted, approvals } : submitted;
   const promoted = prior?.campaign.pendingDeliveries?.some(p => proposed.deliveries.some(x => x.id === p.id));
   const retry = 'Read linked work again, preview the result and review the changes before saving.';
   if (!review) {
@@ -839,7 +892,7 @@ export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, ex
     await requireOwnLinks(d, proposed);
     const saved = await saveCampaign(d, ctx, proposed, expected, action);
     const unbound = await bindLinks(d, proposed);
-    return { ...saved, ...(unbound.length ? { unbound } : {}) };
+    return { ...saved, ...(stamped ? { approvals } : {}), ...(unbound.length ? { unbound } : {}) };
   }
   if (!prior || prior.revision !== expected || typeof review.reference !== 'string') throw new ConflictError(retry);
   const { run, changed, projection } = await recheckGraph(d, ctx, review.reference).catch(() => {
@@ -854,7 +907,7 @@ export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, ex
   await requireOwnLinks(d, projection);
   const saved = await saveCampaign(d, ctx, projection, expected, `graph.confirmed · read ${run.at}`);
   const unbound = await bindLinks(d, projection);
-  return { ...saved, graphReadAt: run.at, ...(unbound.length ? { unbound } : {}) };
+  return { ...saved, graphReadAt: run.at, ...(stamped ? { approvals: [...projection.approvals] } : {}), ...(unbound.length ? { unbound } : {}) };
 }
 
 export async function reviewMapping(d: Deps, ctx: Ctx, p: SavedTarget & { issueKey: string; deliveryId: string }) {

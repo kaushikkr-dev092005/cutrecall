@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as svc from '../../backend/service.ts';
 import * as rovo from '../../backend/rovo.ts';
-import { linkDelivery, loadSample, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
+import { EMPTY_FINDINGS_DIGEST, analyzeCampaign, approve, campaignDigest, linkDelivery, loadSample, pictureDigest, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
 import { FakeGraph, FakeJira, MemKv, ctx } from './fakes.ts';
 import { UserError } from '../../backend/ports.ts';
 
@@ -191,5 +191,91 @@ describe('the validator finds the campaign through the work item, not the last s
     await svc.saveCampaign(d, ctx(), linked('legacy', 'LIV-9'), null, 'import');
     expect(await d.kv.get('mapped-campaign:LIV-9')).toBeUndefined();
     expect((await svc.gateCheck(d, at('2026-12-20T11:00:00Z'), 'LIV-9')).allow).toBe(false);
+  });
+});
+
+describe('approvals are bound to the signed-in account at save', () => {
+  const WHEN = '2026-12-19T09:00:00Z';
+  /** Racing saved without its bundled bumper approval, ready for a reviewer to approve the bumper. */
+  async function ready() {
+    const d = deps();
+    const c = racing();
+    const base = { ...c, approvals: c.approvals.filter((a) => a.deliveryId !== 'bumper') };
+    const s = await svc.saveReviewedCampaign(d, ctx(), base, null, 'load sample');
+    return { d, base, s };
+  }
+  const fresh = (c: Campaign) => c.approvals.at(-1)!;
+  const withSubject = (c: Campaign, subject: object) => ({ ...c, approvals: c.approvals.map((a) => (a === fresh(c) ? { ...a, subject } : a)) });
+
+  it('stamps a new approval with the signed-in account and returns exactly what was stored', async () => {
+    const { d, base, s } = await ready();
+    const proposed = approve(base, 'bumper', { name: 'Typed Name' }, 'picture', WHEN);
+    const r = await svc.saveReviewedCampaign(d, ctx('acc-reviewer'), proposed, s.revision, 'Approve bumper');
+    const stored = (await svc.loadCampaign(d, ID))!.campaign;
+    expect(fresh(stored).reviewer).toEqual({ name: 'Typed Name', accountId: 'acc-reviewer' });
+    expect(r.approvals).toEqual(stored.approvals);
+    expect(campaignDigest({ ...proposed, approvals: r.approvals! })).toBe(r.digest);
+    expect((await svc.gateCheck(d, at('2026-12-20T12:25:00Z'), 'LIV-2')).allow).toBe(true);
+  });
+
+  it('refuses an approval recorded in another account', async () => {
+    const { d, base, s } = await ready();
+    const proposed = approve(base, 'bumper', { name: 'Marco Bellini', accountId: 'acc-marco' }, 'picture', WHEN);
+    await expect(svc.saveReviewedCampaign(d, ctx('acc-intruder'), proposed, s.revision, 'save')).rejects.toThrow(/approvals\[\d+\]\.reviewer\.accountId must be your own account/);
+  });
+
+  it('refuses an approval whose subject is incomplete or differs from what the server computes', async () => {
+    const { d, base, s } = await ready();
+    const proposed = approve(base, 'bumper', { name: 'R' }, 'picture', WHEN);
+    const { editKey, pictureDigest } = fresh(proposed).subject;
+    await expect(svc.saveReviewedCampaign(d, ctx(), withSubject(proposed, { editKey, pictureDigest }), s.revision, 'save')).rejects.toThrow(/subject\.artifactSha256/);
+    await expect(svc.saveReviewedCampaign(d, ctx(), withSubject(proposed, { ...fresh(proposed).subject, findingsDigest: EMPTY_FINDINGS_DIGEST.replace(/^./, 'f') }), s.revision, 'save')).rejects.toThrow(/subject\.findingsDigest does not match/);
+    await expect(svc.saveReviewedCampaign(d, ctx(), withSubject(proposed, { ...fresh(proposed).subject, publishAt: '2026-12-20T18:55:00+05:30' }), s.revision, 'save')).rejects.toThrow(/subject\.publishAt/);
+  });
+
+  it('refuses a new approval for a delivery that cannot be approved', async () => {
+    const { d, base, s } = await ready();
+    const a = analyzeCampaign(base).deliveries.find((x) => x.delivery.id === 'launch')!;
+    const edit = base.edits.find((e) => `${e.id}@${e.revision}` === a.editKey)!;
+    const forged = { id: 'forged-launch', deliveryId: 'launch', scope: 'picture' as const, decision: 'approved' as const, at: WHEN, reviewer: { name: 'R' },
+      subject: { editKey: a.editKey, pictureDigest: pictureDigest(edit), artifactSha256: a.delivery.render!.artifactSha256, publishAt: a.delivery.publishAt, findingsDigest: a.findingsDigest } };
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...base, approvals: [...base.approvals, forged] }, s.revision, 'save')).rejects.toThrow(/Cannot approve Launch film: Hold/);
+    const noRender = { ...base, deliveries: base.deliveries.map(({ render: _r, ...x }) => (x.id === 'bumper' ? x : { ...x, render: _r! })) };
+    const s2 = await svc.saveReviewedCampaign(d, ctx(), noRender, s.revision, 'detach');
+    const bumper = analyzeCampaign(noRender).deliveries.find((x) => x.delivery.id === 'bumper')!;
+    const bumperEdit = noRender.edits.find((e) => `${e.id}@${e.revision}` === bumper.editKey)!;
+    const unrendered = { ...forged, id: 'forged-bumper', deliveryId: 'bumper', subject: { editKey: bumper.editKey, pictureDigest: pictureDigest(bumperEdit), artifactSha256: 'a'.repeat(64), publishAt: bumper.delivery.publishAt, findingsDigest: bumper.findingsDigest } };
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...noRender, approvals: [...noRender.approvals, unrendered] }, s2.revision, 'save')).rejects.toThrow(/Cannot approve Sponsor bumper: No render attached/);
+  });
+
+  it('keeps or removes a recorded approval but never lets it be edited', async () => {
+    const { d, base, s } = await ready();
+    const r = await svc.saveReviewedCampaign(d, ctx('acc-reviewer'), approve(base, 'bumper', { name: 'R' }, 'picture', WHEN), s.revision, 'approve');
+    const stored = (await svc.loadCampaign(d, ID))!.campaign;
+    const edited = { ...stored, approvals: stored.approvals.map((a) => (a.deliveryId === 'bumper' ? { ...a, reviewer: { ...a.reviewer, name: 'Someone else' } } : a)) };
+    await expect(svc.saveReviewedCampaign(d, ctx('acc-reviewer'), edited, r.revision, 'save')).rejects.toThrow(/can be kept or removed, not edited/);
+    const sample = { ...stored, approvals: stored.approvals.map((a) => (a.deliveryId === 'launch' ? { ...a, at: '2026-12-19T00:00:00Z' } : a)) };
+    await expect(svc.saveReviewedCampaign(d, ctx(), sample, r.revision, 'save')).rejects.toThrow(/not edited/);
+    // A client that never adopted the stamped record resubmits it without the account: the stored record is kept.
+    const unstamped = { ...stored, label: 'Renamed', approvals: stored.approvals.map(({ reviewer: { accountId: _a, ...who }, ...a }) => ({ ...a, reviewer: who })) };
+    const kept = await svc.saveReviewedCampaign(d, ctx(), unstamped, r.revision, 'rename');
+    expect(fresh((await svc.loadCampaign(d, ID))!.campaign).reviewer.accountId).toBe('acc-reviewer');
+    const removed = { ...stored, label: 'Renamed', approvals: stored.approvals.filter((a) => a.deliveryId !== 'bumper') };
+    await expect(svc.saveReviewedCampaign(d, ctx(), removed, kept.revision, 'revoke')).resolves.toMatchObject({ revision: kept.revision + 1 });
+  });
+
+  it('accepts bundled approvals only on the first save of a sample campaign', async () => {
+    const d = deps();
+    const c = { ...racing(), id: 'real-project', synthetic: false };
+    await expect(svc.saveReviewedCampaign(d, ctx(), c, null, 'import')).rejects.toThrow(/approvals\[0\]/);
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...c, approvals: [] }, null, 'import')).resolves.toMatchObject({ revision: 1 });
+  });
+
+  it('checks a new approval against real time, not the simulated clock', async () => {
+    const { d, base, s } = await ready();
+    const simulated = setAsOf(base, AFTER_LIFT);
+    const proposed = approve(simulated, 'bumper', { name: 'R' }, 'picture', WHEN);
+    // The bumper has no findings either way, so the simulated approval binds the same subject.
+    await expect(svc.saveReviewedCampaign(d, ctx(), proposed, s.revision, 'approve')).resolves.toMatchObject({ revision: s.revision + 1 });
   });
 });
