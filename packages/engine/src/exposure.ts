@@ -62,8 +62,22 @@ export class ExposureCache {
   stats = { hits: 0, misses: 0 };
 }
 
+/**
+ * Per-index memo of finished traces, keyed by the restriction object. An index never changes after
+ * construction, so the hits of one edit under one restriction are computed once and shared by every
+ * delivery that nests that edit, instead of once per delivery.
+ */
+const traceMemo = new WeakMap<CampaignIndex, WeakMap<Restriction, Map<string, Hit[]>>>();
+function memoFor(ix: CampaignIndex, r: Restriction): Map<string, Hit[]> {
+  let byRestriction = traceMemo.get(ix);
+  if (!byRestriction) traceMemo.set(ix, (byRestriction = new WeakMap()));
+  let memo = byRestriction.get(r);
+  if (!memo) byRestriction.set(r, (memo = new Map()));
+  return memo;
+}
+
 /** All exposures of `r` inside edit `k`, in k's output coordinates. Cycles are skipped and reported by the index. */
-export function traceEdit(ix: CampaignIndex, r: Restriction, k: string, cache?: ExposureCache, memo = new Map<string, Hit[]>(), active = new Set<string>()): Hit[] {
+export function traceEdit(ix: CampaignIndex, r: Restriction, k: string, cache?: ExposureCache, memo = memoFor(ix, r), active = new Set<string>()): Hit[] {
   const done = memo.get(k);
   if (done) return done;
   const e = ix.edit(k);
@@ -179,8 +193,15 @@ function applyOcclusion(ix: CampaignIndex, e: EditRevision, p: Placement, h: Hit
   ];
 }
 
-/** Unresolved identities and broken lineage anywhere under edit k, mapped to k's output frames. */
-export function reviewItems(ix: CampaignIndex, k: string, memo = new Map<string, ReviewHit[]>(), active = new Set<string>()): ReviewHit[] {
+const reviewMemo = new WeakMap<CampaignIndex, Map<string, ReviewHit[]>>();
+function reviewMemoFor(ix: CampaignIndex): Map<string, ReviewHit[]> {
+  let memo = reviewMemo.get(ix);
+  if (!memo) reviewMemo.set(ix, (memo = new Map()));
+  return memo;
+}
+
+/** Unresolved identities and broken lineage anywhere under edit k, mapped to k's output frames. Shared per index like traces. */
+export function reviewItems(ix: CampaignIndex, k: string, memo = reviewMemoFor(ix), active = new Set<string>()): ReviewHit[] {
   const done = memo.get(k);
   if (done) return done;
   const e = ix.edit(k);
