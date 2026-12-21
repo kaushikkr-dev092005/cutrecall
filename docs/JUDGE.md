@@ -2,7 +2,9 @@
 
 ## Start locally
 
-Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build.
+Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build, and none of them has been observed on a live site yet.
+
+All media, people and policies in the samples are synthetic. The results below show the mechanism on small labeled projects. No independent editor study has been run, so this walkthrough makes no claim about time saved or accuracy on real productions.
 
 To restart from an existing project, use **Reload sample**. Switching projects restores the last saved revision. If you have unsaved changes, confirm whether to discard them.
 

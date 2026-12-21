@@ -1,6 +1,6 @@
 # Devpost draft
 
-> Fill every `<placeholder>` only with real, working links. Do not submit claims marked unverified in docs/EVIDENCE.md.
+> Fill every `<placeholder>` only with real, working links. Do not submit claims marked unverified in docs/EVIDENCE.md. All sample media, people and policies are synthetic. No independent editor study has been run, so this text makes no time-saving or impact claim and none may be added. Atlassian features below are implemented and contract-tested with simulated transport. They have not been observed on a live Jira site.
 
 **Name:** CutRecall
 **Tagline:** Jira says the teaser is done. CutRecall shows the twelve frames that still cannot ship.
@@ -21,7 +21,11 @@ Post-production teams cut one shoot into many versions: a launch film, social cu
 - Computes the minimum-cost repair (proven optimal by branch-and-bound on normal campaigns), contrasts it with delaying release, and previews it on a sandbox copy without changing anything.
 - **Generational Recall:** follows a frame through renders that were re-imported into other edits, using provenance manifests with a parent hash chain. Missing or broken lineage forces review instead of a clean result.
 - Rejects a stale export: a corrected timeline paired with the old file is refused, and decoded frames show the restricted pixels are still there.
-- Uses Jira as the operational home. Teamwork Graph tells it which delivery work items are linked to the campaign, and a new link changes the analysis, the named editor and the plan. Confirmed recall, repair, export and review work is created once, even across retries. The Rovo coordinator can recheck linked deliveries from a reference and explain the frames missed by the original repair. A separate action drafts restrictions for producer review. An optional validator can stop a configured Jira transition while a mapped delivery still needs work.
+- Is built to use Jira as the operational home. These parts are implemented and contract-tested against simulated Forge, Jira and Teamwork Graph responses, and have not run on a live site (see docs/EVIDENCE.md, "Unverified"):
+  - A Teamwork Graph read of the work items linked to the campaign. In the tests a new link changes the analysis, the named editor and the plan.
+  - Creation of confirmed recall, repair, export and review work, once, even across retries. The tests simulate double clicks, concurrent commits and a timeout after a successful create.
+  - A Rovo coordinator that rechecks linked deliveries from a reference and explains the frames the original repair missed. A separate action drafts restrictions for producer review.
+  - An optional validator that refuses a configured Jira transition while a mapped delivery still needs work.
 
 ## How we built it
 
@@ -30,19 +34,19 @@ Forge (Custom UI, resolvers, KVS, Rovo agent and actions), React, a pure TypeScr
 ## Challenges
 
 - Making "one frame" exact under rational rates and retimes: an inverse mapping with exact `ceil` arithmetic, checked against an independent frame enumerator.
-- Proving the engine wasn't fitted to the sample: a second project authored and rendered by separate code, labeled by tracing decoded pixels, matched with no engine changes.
-- Retry-safe Jira writes: idempotency keys, a set-if-absent ledger lock and token search to reconcile a timeout after a successful create.
+- Checking the engine wasn't fitted to the sample: a second project authored and rendered by separate code, labeled by tracing decoded pixels, matched with one generic engine change made while authoring it, before its first analysis run (unresolved references on audio tracks no longer raise picture reviews). No mapping code was changed to fit its results.
+- Retry-safe Jira writes: idempotency keys, a set-if-absent ledger lock and token search to reconcile a timeout after a successful create. Verified against a fake Jira only.
 
 ## Accomplishments (measured, see docs/EVIDENCE.md)
 
-- 0 false holds and 0 misses on both labeled projects, against 1 and 2 false holds for a source-only baseline.
-- 960 kit frames and 4,454 frames across both projects re-decoded and matched.
-- 177 engine and integration tests, 25 browser tests, 500-case oracle and 400-case solver property tests, and 11 defects found and fixed by an independent adversarial review.
+- 0 false holds and 0 misses on both labeled projects (synthetic, 4 and 7 deliveries). A source-only baseline gave 1 false hold on the racing set and 2 on Harbour Lights. A source-plus-time baseline gave 0 false holds on the racing set and 2 on Harbour Lights.
+- 960 kit frames and the bundled sample renders re-decoded with FFmpeg and matched (`npm run verify:media`, `python3 kit/verify_kit.py --media`). Current counts are in BUILD_STATUS.md.
+- Engine, integration and browser suites, a 500-case oracle comparison, 400-case solver property tests, and 11 defects found and fixed by an adversarial review run in a clean context.
 
 ## What's next
 
-Run the editor study with permission-cleared footage. Confluence policy pages as rule evidence. Improve matching for off-center crops. Evaluate controls at the actual point of publishing.
+Run the independent editor study with permission-cleared footage; until then the results above show the mechanism on synthetic data and say nothing about time saved or real-world accuracy. Confluence policy pages as rule evidence. Improve matching for off-center crops. Evaluate controls at the actual point of publishing.
 
 ## Honest limits
 
-The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.
+No live Atlassian verification yet: deployment, a populated Graph read, Rovo replies, a refused workflow transition, the Release clearance field and the external install link are not observed. The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.

@@ -1,6 +1,6 @@
 # Evidence
 
-The [current build status](../BUILD_STATUS.md) records the combined branch tests on 20 December. The tables below preserve the earlier release branch measurements and development install history. The installation predates the new Rovo action and graph status permission.
+The [current build status](../BUILD_STATUS.md) records the combined branch tests and the latest local re-run. [IMPLEMENTATION.md](IMPLEMENTATION.md) is the authoritative per-feature status. The tables below preserve the earlier release branch measurements (15 to 18 December) and development install history, so their counts are historical and lower than the current ones. The installation predates the new Rovo action and graph status permission. Everything is synthetic data, and no editor study has been run.
 
 ## Linked work comparison
 
@@ -19,7 +19,7 @@ The [current build status](../BUILD_STATUS.md) records the combined branch tests
 | Manifest schema | @forge/manifest 13.10.0 |
 | Forge runtime in manifest | nodejs26.x (listed as recommended in the manifest reference on 2026-12-15) |
 
-## Verified locally
+## Verified locally (release branch, 15 December, historical counts)
 
 | Check | Command | Result |
 |---|---|---|

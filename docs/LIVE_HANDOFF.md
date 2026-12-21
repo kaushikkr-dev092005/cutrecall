@@ -4,7 +4,7 @@ A producer is about to release a racing campaign. An editor has already closed t
 
 **The decisive test** is to reopen the teaser in Jira and ask Rovo to check the same reference again. The completed-item warning should disappear while the same 12 frames remain on hold. Only a fresh read can explain both results.
 
-This guide gives expected results on synthetic footage. Record the actual Jira and Rovo results on the installed build. See [build status](../BUILD_STATUS.md) for the current evidence.
+This guide gives expected results on synthetic footage. They are expectations from simulated tests, not observations: none of these steps has been run on a live site yet. Record the actual Jira and Rovo results on the installed build, and report a step you could not reproduce as failed. See [build status](../BUILD_STATUS.md) and [implementation status](IMPLEMENTATION.md) for the current evidence.
 
 ## Prepare a test site
 

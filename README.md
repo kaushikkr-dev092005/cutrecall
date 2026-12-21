@@ -9,15 +9,15 @@ CutRecall is an Atlassian Forge app for Jira that answers four questions when a 
 
 Category: **Apps for Specialized Industries** (film, sports broadcasting, post-production). Codegeist 2026.
 
-> **Can a Done ticket still have a hold?** [Try the Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). In the racing sample the original fix misses all 12 embargoed frames in the newly linked teaser. The comparison shows the old and revised plans side by side. This build has local and simulated integration coverage. [Live verification is pending](BUILD_STATUS.md).
+> **Can a Done ticket still have a hold?** [Try the Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). In the racing sample the original fix misses all 12 embargoed frames in the newly linked teaser. The comparison shows the old and revised plans side by side. This build has local and simulated integration coverage only. [Live verification is pending](BUILD_STATUS.md), and [the status table](docs/IMPLEMENTATION.md) says which items are verified and which are not. All sample data is synthetic and no editor study has been run, so there is no claim about time saved.
 
 ## Quick start (local preview, no Atlassian account)
 
-Requires Node 22.18 or later. Node 24 LTS is recommended, because the Forge CLI warns on Node 26.
+`package.json` allows Node 22.18 or later. What has actually been run: this revision on Node 26.3.0 with npm 12.2.0 (macOS), `npm ci` also with npm 11, and an earlier build on Node 26.14.0 with npm 11.21.3 (Windows). CI uses Node 24. The Forge CLI warns about Node 26 below 26.12.1. Node 22 has not been run. The npm scripts that need Python (`verify:kit`, `verify:otio-export`) start it through `tools/run-python.mts`, which tries `$CUTRECALL_PYTHON`, then `python3`, then `python`, so a machine with only `python3` works.
 
 ```sh
 npm ci
-npm run demo   # builds both bundles and opens a server at http://localhost:4173
+npm run demo   # builds both bundles and serves http://localhost:4173 (set CUTRECALL_PORT to change the port)
 ```
 
 Open [the workbench](http://localhost:4173) and click **Load sample launch**. Press **+1 frame** to see camera frame 252 put the sponsor bumper on hold at output 24. Open **Repair plan** and preview the change. The preview is reversible. **Verify & approve** checks the replacement files.
@@ -26,13 +26,13 @@ Your saved projects stay in this browser. Use the CutRecall logo to return to th
 
 To test the teaser without Jira, start on the original rule. In **Jira & Teamwork Graph**, use **Link manually (fallback)** for the pending teaser. Select the teaser, open **Verify & approve**, and load `teaser-v2.otio`. The old movie fails verification. Attach `teaser-v2.mp4`, check all 84 frames, and approve the picture. The launch film and short keep their own holds.
 
-[Implementation and verification record](docs/IMPLEMENTATION.md) covers the feature checklist, known limitations and commands.
+[Implementation status](docs/IMPLEMENTATION.md) lists every feature with its status, evidence, known limitations and commands.
 
 PowerShell users with script execution disabled can use `npm.cmd` for each command. See the [judge walkthrough](docs/JUDGE.md) for a full demo.
 
 ### Portable demo
 
-After the build, run `python tools/package-demo.py`. Extract `dist/CutRecall-local.zip` and run `python start.py` with Python 3.10 or later. The launcher serves only the built workbench on [127.0.0.1:4187](http://127.0.0.1:4187). It needs no npm packages or Atlassian account.
+After the build, run `python3 tools/package-demo.py` (`python` on Windows). Extract `dist/CutRecall-local.zip` and run `python3 start.py` with Python 3.10 or later. The launcher serves only the built workbench on [127.0.0.1:4187](http://127.0.0.1:4187). It needs no npm packages or Atlassian account.
 
 ## Install in Jira
 
@@ -63,7 +63,7 @@ Jira work item reads, confirmed work creation and Teamwork Graph queries run as 
 | `packages/engine` | Pure TypeScript analysis: rational time, OTIO import, exposure tracing, policy, verification, lineage, solver, repair sandbox, evidence. No Forge, DOM or Node APIs. |
 | `backend` | Forge resolvers, KVS storage with optimistic concurrency, idempotent Jira writes, Teamwork Graph reconciliation, Rovo actions |
 | `static/workbench` | React Custom UI for the global page and issue panel, plus labeled sample bundles and JPEG viewing proxies |
-| `tools` | Sample builder, local media helper (FFmpeg), benchmark, offline verifier, fingerprint evaluation, independent project generators (Python + official OTIO) |
+| `tools` | Sample builder, local media helper (FFmpeg), benchmark, offline verifier, fingerprint evaluation, Python launcher, preview launcher, independent project generators (Python + official OTIO) |
 | `kit` | The supplied agent kit, unchanged. `kit/fixtures/expected.json` is read only by tests and `verify:offline`, never by the app. |
 | `fixtures` | Independently authored second project (Harbour Lights) and the teaser, with real lossless renders |
 | `tests`, `e2e` | Contract tests with fakes, independent oracle, Playwright browser tests |
@@ -77,12 +77,12 @@ npm run verify:local       # type check, unit and integration tests, offline ver
 npm run check              # strict TypeScript (engine, backend, tools, UI)
 npm run test               # engine + integration tests (vitest, fast-check)
 npm run verify:offline     # recompute reference outcomes and compare with independent answers (Node only)
-npm run test:e2e           # Playwright, real Chromium, local preview
+npm run test:e2e           # Playwright, real Chromium, local preview (CUTRECALL_PORT sets the port; a stale server is never reused when CI is set)
 npm run benchmark          # writes docs/measurements/benchmark.json
 npm run validate:manifest  # manifest against the @forge/manifest JSON schema (offline)
-npm run verify:media       # re-decode sample media with FFmpeg and compare frame hashes (optional)
-npm run verify:kit         # the kit's own Python checker
-npm run verify:otio-export # check 13 exported files with Python and OpenTimelineIO
+npm run verify:media       # re-decode sample media with FFmpeg and compare frame hashes; a missing original fails (needs FFmpeg)
+npm run verify:kit         # the kit's own Python checker; add `-- --media` to decode with FFmpeg
+npm run verify:otio-export # export 13 timelines and read them with Python and opentimelineio (pip install opentimelineio==0.18.1)
 npx forge lint             # needs forge login
 ```
 
@@ -101,9 +101,10 @@ npx forge lint             # needs forge login
 - Pixel-level verification needs a locally generated media report (FFmpeg on the operator's machine). Inside Forge, a render is verified by hash binding to its manifest, labeled as such.
 - Perceptual search found the tested centered crops but missed a vertical cut shifted 20% off center. Treat matches as leads and require evidence for clearance.
 - The live Jira, Teamwork Graph and Rovo paths are implemented against current documentation and contract-tested with fakes, but have not run on a real site yet.
+- The samples are synthetic and no independent editor has labeled a production edit. Nothing here measures time saved or accuracy on real footage.
 - Confluence policy evidence is not implemented. Policies are structured records with a source reference.
 - The optional Jira validator blocks configured transitions for mapped deliveries. CutRecall never publishes, deletes, mutes or takes down content.
 
 ## Docs
 
-[Judge walkthrough](docs/JUDGE.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)
+[Judge walkthrough](docs/JUDGE.md) · [Implementation status](docs/IMPLEMENTATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)

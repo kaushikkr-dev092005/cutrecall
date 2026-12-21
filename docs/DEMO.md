@@ -1,8 +1,8 @@
 # Demo script (target 3:40, hard cap 5:00)
 
-**Recommended for this branch** — [Record the two-minute Jira and Rovo test](LIVE_HANDOFF.md). The longer walkthrough below covers additional features.
+**Recommended for this branch** — [Record the two-minute Jira and Rovo test](LIVE_HANDOFF.md). The longer walkthrough below covers additional features. The Jira, Teamwork Graph and Rovo segments are scripts for a live site. They have not been run on one, so record them only if they actually behave as written, and omit them otherwise.
 
-For a local recording, run `npm run demo` and open [the workbench](http://localhost:4173). Start in the project library. Use the manual link fallback for the teaser, label it as local and omit the Jira writes and Rovo segments. Use the live script below only after checking the installed build. Keep the one-frame interaction and the stale-file rejection uncut. Show sample media as sample media. Do not show tokens, real project names or private messages.
+For a local recording, run `npm run demo` and open [the workbench](http://localhost:4173). Start in the project library. Use the manual link fallback for the teaser, label it as local and omit the Jira writes and Rovo segments. Use the live script below only after checking the installed build. Keep the one-frame interaction and the stale-file rejection uncut. Show sample media as sample media and say the data is synthetic. Do not state or imply time saved: no editor study has been run. Do not show tokens, real project names or private messages.
 
 | Time | Shot | Say |
 |---|---|---|
@@ -13,7 +13,7 @@ For a local recording, run `npm run demo` and open [the workbench](http://localh
 | 1:46–2:15 | Return to the saved four-delivery project. Click **+1 frame**, then **Repair plan**. Show shared edit plus one-frame slip, proven optimal, 3 exports and the runner-up. **Preview after repair**. Exit preview, save the reviewed revision, choose the project and issue type, run the server dry run, confirm, open a created work item and its CutRecall panel. Click again: all skipped. | "One shared edit fixes two cuts, a one-frame slip fixes the bumper. This is a preview, not an edit. Confirm, and the work is in Jira. Clicking again creates nothing new." |
 | 2:15–2:51 | **Verify & approve**: load `launch-v2.otio` with the old movie. **Stale export**, decoded pixels still show 240–252. Approve is refused. Attach `launch-v2.mp4`: exact decoded match, approve. | "Here's the trap: a corrected timeline with last night's export. CutRecall decoded the file and the restricted frames are still in it." |
 | 2:51–3:17 | Switch to **Harbour Lights**. **Generational Recall**: five derived campaigns still hold the withdrawn frames, regional keeps its approval. If verified on the site, ask Rovo "Which deliveries still contain the withdrawn frames?" and show its cited answer. | "This frame was removed from the documentary. It still exists in five exports cut from the old render. CutRecall found every documented occurrence." |
-| 3:17–3:40 | **Evidence**: download the report. Show the baseline table (0 false holds versus 2) and one limitation (an off-center vertical crop can defeat perceptual search). | "One frame changed. Now the team knows exactly what to fix." |
+| 3:17–3:40 | **Evidence**: download the report. Show the baseline table (on Harbour Lights: 0 false holds against 2 for both baselines; on the racing set the source-plus-time baseline also has 0) and one limitation (an off-center vertical crop can defeat perceptual search). | "One frame changed. Now the team knows exactly what to fix." |
 
 ## Capture list
 
