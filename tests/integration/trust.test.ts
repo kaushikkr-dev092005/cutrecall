@@ -292,3 +292,19 @@ describe('self-declared render evidence is labelled as such', () => {
     expect(markdown).toContain('- Render check: Hash-bound render. Byte-identical to a known render of this exact timeline. Pixels were not decoded, so content is trusted from the manifest.');
   });
 });
+
+describe('bounded analysis work and a fixed sample flag', () => {
+  it('refuses a campaign whose restriction checks or render comparisons would outrun one invocation', () => {
+    const c = racing();
+    const many = { ...c, restrictions: Array.from({ length: 1000 }, (_, i) => ({ ...c.restrictions[0]!, id: `r${i}` })), deliveries: Array.from({ length: 100 }, (_, i) => ({ ...c.deliveries[0]!, id: `d${i}` })), approvals: [] };
+    expect(() => svc.validateCampaign(many)).toThrow(/restrictions × timeline placements .* limit is 60000/);
+    const long = { ...c, edits: c.edits.map((e) => ({ ...e, duration: 200_000 })), deliveries: Array.from({ length: 6 }, (_, i) => ({ ...c.deliveries[0]!, id: `d${i}` })), approvals: [] };
+    expect(() => svc.validateCampaign(long)).toThrow(/deliveries cover .* frames; the limit is 1000000/);
+  });
+
+  it('refuses a save that changes whether the campaign is sample data', async () => {
+    const d = deps();
+    const s = await svc.saveReviewedCampaign(d, ctx(), racing(), null, 'load sample');
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...racing(), synthetic: false }, s.revision, 'save')).rejects.toThrow(/campaign\.synthetic cannot change/);
+  });
+});

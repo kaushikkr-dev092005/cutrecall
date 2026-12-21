@@ -60,16 +60,49 @@ export interface Deps {
 }
 
 /**
- * Upper bounds for one saved campaign. They keep a save, and the analysis it triggers, well inside one
- * function invocation (25 s). They are CutRecall's own limits, not platform storage limits; the bundled
+ * Upper bounds for one saved campaign, so a save and the analyses it triggers (validation, approval binding,
+ * Release clearance) fit one 25 s invocation. CutRecall's own limits, not platform storage limits. The bundled
  * samples use a small fraction of each (at most 9 placements per edit, 480 frames per report, 12 reports).
+ * Analysis cost grows with products of these, so two totals bound the work itself. Measured locally
+ * (Node 22, one analysis): about 25 µs per restriction × reachable placement of a delivery's timeline, and
+ * about 0.2 µs per frame of a delivery's timeline when a decoded report is compared. At the limits below
+ * that is roughly 1.5 s and 0.2 s per analysis.
  */
 const LIMITS = {
   assets: 5000, edits: 2000, placementsPerEdit: 5000, placements: 50_000, editFrames: 216_000,
   deliveries: 500, restrictions: 1000, alternates: 1000, manifests: 2000, manifestLinks: 1000,
   mediaReports: 500, reportFrames: 216_000, reportHashes: 2_000_000, regions: 64, approvals: 2000,
   listItems: 1000, text: 500, maxCost: 1_000_000, maxSlipFrames: 1000,
+  /** Restrictions × placements reachable from every delivery's timeline (nested timelines included). */
+  traceWork: 60_000,
+  /** Frames across every delivery's timeline, each walked when its render is compared frame by frame. */
+  deliveryFrames: 1_000_000,
 } as const;
+
+/** Estimate the analysis work a campaign implies before running it. Assumes the shapes were validated. */
+function analysisWork(c: Campaign) {
+  const edits = new Map(c.edits.map(e => [`${e.id}@${e.revision}`, e]));
+  const memo = new Map<string, number>();
+  const reach = (k: string, path: Set<string>): number => {
+    const known = memo.get(k);
+    if (known !== undefined) return known;
+    const e = edits.get(k);
+    if (!e || path.has(k)) return 0;
+    path.add(k);
+    let n = e.placements.length;
+    for (const p of e.placements) if (p.child.kind === 'edit') n += reach(`${p.child.id}@${p.child.revision}`, path);
+    path.delete(k);
+    memo.set(k, n);
+    return n;
+  };
+  let placements = 0, frames = 0;
+  for (const d of c.deliveries) {
+    const k = `${d.edit.id}@${d.edit.revision}`;
+    placements += reach(k, new Set());
+    frames += edits.get(k)?.duration ?? 0;
+  }
+  return { trace: placements * Math.max(1, c.restrictions.length), frames };
+}
 
 const COST_KEYS = ['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport', 'review', 'maxSlipFrames'] as const;
 type Obj = Record<string, unknown>;
@@ -284,6 +317,9 @@ export function validateCampaign(c: unknown): Campaign {
   });
   const approvalIds = new Set<string>();
   listAt('campaign.approvals', x.approvals, LIMITS.approvals).forEach((v, i) => approvalAt(`approvals[${i}]`, v, approvalIds));
+  const work = analysisWork(x);
+  if (work.trace > LIMITS.traceWork) refuse('campaign', `needs ${work.trace} restrictions × timeline placements checks; the limit is ${LIMITS.traceWork}. Split it into smaller campaigns.`);
+  if (work.frames > LIMITS.deliveryFrames) refuse('campaign', `deliveries cover ${work.frames} timeline frames; the limit is ${LIMITS.deliveryFrames}. Split it into smaller campaigns.`);
   try {
     analyzeCampaign(x); // throws on cycles in IDs, duplicate occurrences, invalid instants
   } catch (e) {
@@ -879,6 +915,8 @@ function bindApprovals(ctx: Ctx, prior: Campaign | undefined, proposed: Campaign
 export async function saveReviewedCampaign(d: Deps, ctx: Ctx, input: unknown, expected: number | null, action: string, review?: GraphReview) {
   const submitted = validateCampaign(input);
   const prior = await authorized(d, ctx, submitted.id);
+  // Sample data opens to every account and keeps bundled approvals; a project cannot switch in or out of it.
+  if (prior && prior.campaign.synthetic !== submitted.synthetic) throw new UserError('campaign.synthetic cannot change after the first save. Start a new campaign instead.');
   // Server-stamped approvals change the stored digest. Store them, and return them so the client holds
   // exactly the saved revision. The graph branch below compares digests after this normalisation.
   const approvals = bindApprovals(ctx, prior?.campaign, submitted);
