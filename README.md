@@ -36,6 +36,8 @@ After the build, run `python tools/package-demo.py`. Extract `dist/CutRecall-loc
 
 ## Install in Jira
 
+For the existing CutRecall development site, use the [Forge launcher](tools/forge-dev/README.md). It fetches the tested app revision in a temporary directory. Run `node tools/forge-dev/deploy.mjs --preflight` to check the build without signing in or deploying.
+
 The [installation and test guide](docs/LIVE_HANDOFF.md) covers a new installation, an upgrade, admin permissions for the graph, Rovo and the optional workflow validator. This app is already registered. Contributors deploying an independent copy need their own Forge app ID.
 
 Open **Apps → CutRecall**. The issue panel appears in a work item's ••• menu as **CutRecall**. The Rovo agent **CutRecall coordinator** appears in Rovo chat when Rovo is enabled on the site.
