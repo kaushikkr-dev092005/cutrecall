@@ -6,6 +6,7 @@ import * as svc from '../../backend/service.ts';
 import * as rovo from '../../backend/rovo.ts';
 import { loadSample, setAsOf, type Campaign, type SampleBundle } from '../../packages/engine/src/index.ts';
 import { FakeGraph, FakeJira, MemKv, ctx } from './fakes.ts';
+import { UserError } from '../../backend/ports.ts';
 
 const read = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, '..', '..', 'static', 'workbench', 'public', 'samples', `${name}.json`), 'utf8')) as SampleBundle;
 const racing = () => loadSample(read('racing')).campaign;
@@ -68,5 +69,78 @@ describe('a saved simulation clock never drives an authoritative decision', () =
     const plain = rovo.explainDelivery(racing(), 3, 'launch');
     expect('simulatedClock' in plain).toBe(false);
     expect('clockNote' in plain).toBe(false);
+  });
+});
+
+describe('validateCampaign at the trust boundary', () => {
+  const bad = (f: (c: Campaign) => unknown, message: RegExp) => {
+    let thrown: unknown;
+    try { svc.validateCampaign(f(racing())); } catch (e) { thrown = e; }
+    expect(thrown).toBeInstanceOf(UserError);
+    expect((thrown as Error).message).toMatch(message);
+  };
+
+  it('saves both bundled samples on first save', async () => {
+    for (const name of ['racing', 'documentary']) {
+      const d = deps();
+      const c = loadSample(read(name)).campaign;
+      await expect(svc.saveReviewedCampaign(d, ctx(), c, null, 'load sample')).resolves.toMatchObject({ revision: 1 });
+    }
+  });
+
+  it('refuses a negative, non-finite or missing cost', () => {
+    bad((c) => ({ ...c, costModel: { ...c.costModel, slip: -1 } }), /costModel\.slip/);
+    bad((c) => ({ ...c, costModel: { ...c.costModel, substitute: Number.POSITIVE_INFINITY } }), /costModel\.substitute/);
+    bad((c) => ({ ...c, costModel: { ...c.costModel, reExport: Number.NaN } }), /costModel\.reExport/);
+    bad((c) => ({ ...c, costModel: { ...c.costModel, maxSlipFrames: 2.5 } }), /costModel\.maxSlipFrames/);
+    bad((c) => { const { trim: _t, ...rest } = c.costModel; return { ...c, costModel: rest }; }, /costModel\.trim/);
+  });
+
+  it('a negative cost would otherwise produce a false "optimal" plan', async () => {
+    const d = deps();
+    const c = racing();
+    await expect(svc.saveReviewedCampaign(d, ctx(), { ...c, costModel: { ...c.costModel, sharedEdit: -100 } }, null, 'load')).rejects.toThrow(/costModel\.sharedEdit/);
+    const s = await svc.saveReviewedCampaign(d, ctx(), c, null, 'load');
+    await expect(svc.previewIncident(d, ctx(), { campaignId: ID, expectedRevision: s.revision }, { costs: { slip: -5 } })).rejects.toThrow(/costs\.slip/);
+  });
+
+  it('refuses spans that are not safe integers or do not run forward', () => {
+    const r0 = (c: Campaign, span: unknown) => ({ ...c, restrictions: c.restrictions.map((r, i) => (i === 0 ? { ...r, span } : r)) });
+    bad((c) => r0(c, { start: 252, end: 240 }), /restrictions\[0\]\.span/);
+    bad((c) => r0(c, { start: 240, end: 240 }), /restrictions\[0\]\.span.*start < end/);
+    bad((c) => r0(c, { start: 240.5, end: 252 }), /restrictions\[0\]\.span\.start/);
+    const p0 = (c: Campaign, parentSpan: unknown) => ({ ...c, edits: c.edits.map((e, i) => (i === 0 ? { ...e, placements: e.placements.map((p, j) => (j === 0 ? { ...p, parentSpan } : p)) } : e)) });
+    bad((c) => p0(c, { start: 0, end: 2 ** 60 }), /edits\[0\]\.placements\[0\]\.parentSpan\.end/);
+    bad((c) => p0(c, { start: 10, end: 5 }), /edits\[0\]\.placements\[0\]\.parentSpan/);
+  });
+
+  it('refuses duplicate delivery ids, including a pending delivery with a saved id', () => {
+    bad((c) => ({ ...c, deliveries: [...c.deliveries, c.deliveries[0]!] }), /deliveries\[4\]\.id "launch" is used by more than one delivery/);
+    bad((c) => ({ ...c, pendingDeliveries: [{ ...c.pendingDeliveries![0]!, id: 'launch' }] }), /pendingDeliveries\[0\]\.id/);
+  });
+
+  it('refuses instants that do not parse, naming the field', () => {
+    bad((c) => ({ ...c, deliveries: c.deliveries.map((x, i) => (i === 1 ? { ...x, publishAt: 'tomorrow' } : x)) }), /deliveries\[1\]\.publishAt/);
+    bad((c) => ({ ...c, restrictions: c.restrictions.map((r) => ({ ...r, before: '2026-12-20 18:00' })) }), /restrictions\[0\]\.before/);
+    bad((c) => ({ ...c, asOf: '2026-02-30T10:00:00Z' }), /campaign\.asOf/);
+    bad((c) => ({ ...c, deliveries: c.deliveries.map((x, i) => (i === 0 ? { ...x, zone: 'Mars/Olympus' } : x)) }), /deliveries\[0\]\.zone/);
+  });
+
+  it('bounds the work one save can cause', () => {
+    const e0 = (c: Campaign, f: (e: Campaign['edits'][number]) => object) => ({ ...c, edits: c.edits.map((e, i) => (i === 0 ? f(e) : e)) });
+    bad((c) => e0(c, (e) => ({ ...e, placements: Array.from({ length: 5001 }, () => e.placements[0]) })), /edits\[0\]\.placements has 5001 entries; the limit is 5000/);
+    bad((c) => e0(c, (e) => ({ ...e, duration: 10_000_000 })), /edits\[0\]\.duration/);
+    bad((c) => ({ ...c, approvals: Array.from({ length: 2001 }, (_, i) => ({ ...c.approvals[0]!, id: `a${i}` })) }), /approvals has 2001 entries/);
+    bad((c) => ({ ...c, manifests: Array.from({ length: 2001 }, () => c.manifests[0]!) }), /manifests has 2001 entries/);
+    bad((c) => ({ ...c, mediaReports: Array.from({ length: 501 }, () => c.mediaReports[0]!) }), /mediaReports has 501 entries/);
+    bad((c) => ({ ...c, mediaReports: c.mediaReports.map((r, i) => (i === 0 ? { ...r, frameHashes: new Array(216_001).fill('0'.repeat(16)) } : r)) }), /mediaReports\[0\]\.frameHashes has 216001 entries/);
+    bad((c) => ({ ...c, mediaReports: c.mediaReports.map((r, i) => (i === 0 ? { ...r, dhash: new Array(216_001).fill('0'.repeat(16)) } : r)) }), /mediaReports\[0\]\.dhash/);
+  });
+
+  it('refuses malformed approvals and turns engine errors into a readable refusal', () => {
+    bad((c) => ({ ...c, approvals: [{ ...c.approvals[0]!, scope: 'everything' }] }), /approvals\[0\]\.scope/);
+    bad((c) => ({ ...c, approvals: [c.approvals[0]!, c.approvals[0]!] }), /approvals\[1\]\.id/);
+    bad((c) => ({ ...c, approvals: [{ ...c.approvals[0]!, reviewer: { name: 'x'.repeat(600) } }] }), /approvals\[0\]\.reviewer\.name/);
+    bad((c) => ({ ...c, edits: c.edits.map((e, i) => (i === 0 ? { ...e, placements: e.placements.map((p) => ({ ...p, mapping: { kind: 'linear', s0: { num: 0, den: 1 }, r: { num: 1, den: 0 } } })) } : e)) }), /edits\[0\]\.placements\[0\]\.mapping\.r/);
   });
 });

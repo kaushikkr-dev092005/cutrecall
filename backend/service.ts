@@ -35,7 +35,7 @@ import {
   type WorkLink,
 } from '../packages/engine/src/index.ts';
 import { ConflictError, UserError, type ConfluencePort, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
-import { withoutSimulation } from '../packages/engine/src/index.ts';
+import { withoutSimulation, parseInstant } from '../packages/engine/src/index.ts';
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
 import { acquireLock, releaseLock, stillHeld } from './locks.ts';
@@ -59,7 +59,168 @@ export interface Deps {
   readonly confluence?: ConfluencePort;
 }
 
-/** Validate an untrusted campaign object at the trust boundary. Analysis would also throw on bad shapes. */
+/**
+ * Upper bounds for one saved campaign. They keep a save, and the analysis it triggers, well inside one
+ * function invocation (25 s). They are CutRecall's own limits, not platform storage limits; the bundled
+ * samples use a small fraction of each (at most 9 placements per edit, 480 frames per report, 12 reports).
+ */
+const LIMITS = {
+  assets: 5000, edits: 2000, placementsPerEdit: 5000, placements: 50_000, editFrames: 216_000,
+  deliveries: 500, restrictions: 1000, alternates: 1000, manifests: 2000, manifestLinks: 1000,
+  mediaReports: 500, reportFrames: 216_000, reportHashes: 2_000_000, regions: 64, approvals: 2000,
+  listItems: 1000, text: 500, maxCost: 1_000_000, maxSlipFrames: 1000,
+} as const;
+
+const COST_KEYS = ['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport', 'review', 'maxSlipFrames'] as const;
+type Obj = Record<string, unknown>;
+const refuse = (field: string, problem: string): never => { throw new UserError(`${field} ${problem}`); };
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+function objectAt(field: string, v: unknown): Obj {
+  return isObj(v) ? v : refuse(field, 'must be an object');
+}
+function listAt(field: string, v: unknown, max: number, optional = false): readonly unknown[] {
+  if (v === undefined && optional) return [];
+  if (!Array.isArray(v)) return refuse(field, 'must be an array');
+  if (v.length > max) refuse(field, `has ${v.length} entries; the limit is ${max}`);
+  return v;
+}
+function wholeAt(field: string, v: unknown, min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v)) return refuse(field, 'must be a safe whole number');
+  if (v < min || v > max) refuse(field, `must be between ${min} and ${max}`);
+  return v;
+}
+function textAt(field: string, v: unknown, optional = false, max: number = LIMITS.text): void {
+  if (v === undefined && optional) return;
+  if (typeof v !== 'string' || !v.length || v.length > max) refuse(field, `must be text of 1-${max} characters`);
+}
+function instantAt(field: string, v: unknown, optional = false): void {
+  if (v === undefined && optional) return;
+  if (typeof v !== 'string') refuse(field, 'must be an ISO 8601 instant with an offset, such as 2026-12-20T17:30:00+05:30');
+  try { parseInstant(v as string); } catch { refuse(field, `is not a valid instant with an offset: "${String(v).slice(0, 40)}"`); }
+}
+function zoneAt(field: string, v: unknown): void {
+  textAt(field, v, false, 64);
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: v as string }); } catch { refuse(field, `is not a known time zone: "${String(v)}"`); }
+}
+function spanAt(field: string, v: unknown, nonEmpty: boolean): void {
+  const x = objectAt(field, v);
+  const start = wholeAt(`${field}.start`, x['start']);
+  const end = wholeAt(`${field}.end`, x['end']);
+  if (nonEmpty ? end <= start : end < start) refuse(field, nonEmpty ? 'must cover at least one frame (start < end)' : 'must not end before it starts');
+}
+function rationalAt(field: string, v: unknown, positive = false): void {
+  const x = objectAt(field, v);
+  const num = wholeAt(`${field}.num`, x['num']);
+  const den = wholeAt(`${field}.den`, x['den']);
+  if (den === 0) refuse(field, 'has a zero denominator');
+  if (positive && num * den <= 0) refuse(field, 'must be greater than zero');
+}
+function refAt(field: string, v: unknown): void {
+  const x = objectAt(field, v);
+  textAt(`${field}.id`, x['id'], false, 128);
+  wholeAt(`${field}.revision`, x['revision'], 0);
+}
+const sha = (field: string, v: unknown, optional = false) => {
+  if (v === undefined && optional) return;
+  if (typeof v !== 'string' || !/^[0-9a-f]{64}$/.test(v)) refuse(field, 'must be a SHA-256 of 64 lowercase hex characters');
+};
+
+/** Cost weights from a saved campaign or a dry-run request. A negative weight would let the solver report a false optimum. */
+function costsAt(field: string, v: unknown, partial: boolean): void {
+  const x = objectAt(field, v);
+  for (const k of COST_KEYS) {
+    const n = x[k];
+    if (n === undefined && partial) continue;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) refuse(`${field}.${k}`, 'must be a finite number of 0 or more');
+    if (k === 'maxSlipFrames') wholeAt(`${field}.${k}`, n, 0, LIMITS.maxSlipFrames);
+    else if ((n as number) > LIMITS.maxCost) refuse(`${field}.${k}`, `must be at most ${LIMITS.maxCost}`);
+  }
+}
+
+/** Dry-run options come from the browser. Bound them before the solver runs. */
+function planOptionsOf(o: unknown): PlanOptions {
+  if (o === undefined || o === null) return {};
+  const x = objectAt('planOptions', o);
+  if (x['costs'] !== undefined) costsAt('planOptions.costs', x['costs'], true);
+  if (x['mode'] !== undefined && x['mode'] !== 'preserve-launch' && x['mode'] !== 'allow-rescheduling') refuse('planOptions.mode', 'must be preserve-launch or allow-rescheduling');
+  if (x['method'] !== undefined && !['auto', 'exact', 'greedy'].includes(x['method'] as string)) refuse('planOptions.method', 'must be auto, exact or greedy');
+  for (const k of ['locked', 'excluded'] as const) for (const [i, id] of listAt(`planOptions.${k}`, x[k], LIMITS.listItems, true).entries()) textAt(`planOptions.${k}[${i}]`, id, false, 128);
+  if (x['timeBudgetMs'] !== undefined) wholeAt('planOptions.timeBudgetMs', x['timeBudgetMs'], 1, 10_000);
+  if (x['nodeLimit'] !== undefined) wholeAt('planOptions.nodeLimit', x['nodeLimit'], 1, 1_000_000);
+  return x as PlanOptions;
+}
+
+function placementAt(field: string, v: unknown): void {
+  const p = objectAt(field, v);
+  textAt(`${field}.occurrenceId`, p['occurrenceId'], false, 256);
+  spanAt(`${field}.parentSpan`, p['parentSpan'], false);
+  const child = objectAt(`${field}.child`, p['child']);
+  if (child['kind'] === 'asset' || child['kind'] === 'edit') refAt(`${field}.child`, child);
+  else if (child['kind'] === 'artifact') sha(`${field}.child.sha256`, child['sha256']);
+  else if (child['kind'] === 'unresolved') textAt(`${field}.child.ref`, child['ref'], false, 2000);
+  else refuse(`${field}.child.kind`, 'must be asset, edit, artifact or unresolved');
+  const m = objectAt(`${field}.mapping`, p['mapping']);
+  if (m['kind'] === 'linear') {
+    rationalAt(`${field}.mapping.s0`, m['s0']);
+    rationalAt(`${field}.mapping.r`, m['r'], true);
+  } else if (m['kind'] === 'reverse') wholeAt(`${field}.mapping.end`, m['end']);
+  else if (m['kind'] === 'freeze') wholeAt(`${field}.mapping.frame`, m['frame']);
+  else if (m['kind'] === 'unknown') {
+    if (m['childRange'] !== undefined) spanAt(`${field}.mapping.childRange`, m['childRange'], false);
+  } else refuse(`${field}.mapping.kind`, 'must be linear, reverse, freeze or unknown');
+  const track = objectAt(`${field}.track`, p['track']);
+  wholeAt(`${field}.track.index`, track['index']);
+  if (typeof p['enabled'] !== 'boolean') refuse(`${field}.enabled`, 'must be true or false');
+}
+
+function deliveryAt(field: string, v: unknown, ids: Set<string>): void {
+  const x = objectAt(field, v);
+  textAt(`${field}.id`, x['id'], false, 128);
+  if (ids.has(x['id'] as string)) refuse(`${field}.id`, `"${String(x['id'])}" is used by more than one delivery`);
+  ids.add(x['id'] as string);
+  refAt(`${field}.edit`, x['edit']);
+  instantAt(`${field}.publishAt`, x['publishAt']);
+  instantAt(`${field}.latestPublishAt`, x['latestPublishAt'], true);
+  zoneAt(`${field}.zone`, x['zone']);
+  if (x['jira'] !== undefined) {
+    const j = objectAt(`${field}.jira`, x['jira']);
+    if (typeof j['key'] !== 'string' || !KEY.test(j['key'])) refuse(`${field}.jira.key`, 'must be a Jira key such as LIV-12');
+  }
+  if (x['render'] !== undefined) sha(`${field}.render.artifactSha256`, objectAt(`${field}.render`, x['render'])['artifactSha256']);
+}
+
+function reportAt(field: string, v: unknown): number {
+  const r = objectAt(field, v);
+  sha(`${field}.sha256`, r['sha256']);
+  wholeAt(`${field}.frames`, r['frames'], 0, LIMITS.reportFrames);
+  const frames = listAt(`${field}.frameHashes`, r['frameHashes'], LIMITS.reportFrames);
+  for (let i = 0; i < frames.length; i++) if (typeof frames[i] !== 'string') refuse(`${field}.frameHashes[${i}]`, 'must be a hash string');
+  const dhash = listAt(`${field}.dhash`, r['dhash'], LIMITS.reportFrames, true);
+  const regions = listAt(`${field}.regions`, r['regions'], LIMITS.regions, true);
+  const regionDhash = listAt(`${field}.regionDhash`, r['regionDhash'], LIMITS.reportFrames, true);
+  let hashes = frames.length + dhash.length;
+  for (let i = 0; i < regionDhash.length; i++) hashes += listAt(`${field}.regionDhash[${i}]`, regionDhash[i], Math.max(regions.length, 1)).length;
+  return hashes;
+}
+
+function approvalAt(field: string, v: unknown, ids: Set<string>): void {
+  const a = objectAt(field, v);
+  textAt(`${field}.id`, a['id'], false, 128);
+  if (ids.has(a['id'] as string)) refuse(`${field}.id`, `"${String(a['id'])}" is used by more than one approval`);
+  ids.add(a['id'] as string);
+  textAt(`${field}.deliveryId`, a['deliveryId'], false, 128);
+  if (!['picture', 'localization', 'release'].includes(a['scope'] as string)) refuse(`${field}.scope`, 'must be picture, localization or release');
+  if (a['decision'] !== 'approved' && a['decision'] !== 'rejected') refuse(`${field}.decision`, 'must be approved or rejected');
+  const subject = objectAt(`${field}.subject`, a['subject']);
+  for (const k of ['editKey', 'pictureDigest'] as const) textAt(`${field}.subject.${k}`, subject[k]);
+  for (const k of ['artifactSha256', 'publishAt', 'findingsDigest'] as const) textAt(`${field}.subject.${k}`, subject[k], true);
+  const reviewer = objectAt(`${field}.reviewer`, a['reviewer']);
+  textAt(`${field}.reviewer.name`, reviewer['name'], false, 200);
+  textAt(`${field}.reviewer.accountId`, reviewer['accountId'], true, 128);
+  instantAt(`${field}.at`, a['at']);
+}
+
+/** Validate an untrusted campaign object at the trust boundary. Every refusal names the field. */
 export function validateCampaign(c: unknown): Campaign {
   const x = c as Campaign;
   if (!x || typeof x !== 'object' || x.schema !== 'cutrecall.campaign/1') throw new UserError('Not a cutrecall.campaign/1 document');
@@ -67,7 +228,68 @@ export function validateCampaign(c: unknown): Campaign {
     if (!Array.isArray(x[k])) throw new UserError(`campaign.${k} must be an array`);
   if (typeof x.id !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(x.id)) throw new UserError('campaign.id must be 1-64 safe characters');
   if (x.edits.length > 2000 || x.deliveries.length > 500) throw new UserError('Campaign too large for one record');
-  analyzeCampaign(x); // throws on cycles in IDs, duplicate occurrences, invalid instants
+  const raw = x as unknown as Obj;
+  if (raw['pendingDeliveries'] !== undefined && !Array.isArray(raw['pendingDeliveries'])) refuse('campaign.pendingDeliveries', 'must be an array');
+  const pending = x.pendingDeliveries ?? [];
+  if (x.deliveries.length + pending.length > LIMITS.deliveries) refuse('campaign.deliveries', `and pendingDeliveries together exceed the limit of ${LIMITS.deliveries}`);
+  if (typeof x.synthetic !== 'boolean') refuse('campaign.synthetic', 'must be true or false');
+  zoneAt('campaign.zone', x.zone);
+  instantAt('campaign.asOf', raw['asOf'], true);
+  costsAt('campaign.costModel', x.costModel, false);
+  listAt('campaign.assets', x.assets, LIMITS.assets).forEach((v, i) => {
+    const a = objectAt(`assets[${i}]`, v);
+    refAt(`assets[${i}]`, a);
+    rationalAt(`assets[${i}].rate`, a['rate'], true);
+    spanAt(`assets[${i}].available`, a['available'], false);
+    sha(`assets[${i}].sha256`, a['sha256'], true);
+  });
+  let placements = 0;
+  x.edits.forEach((v, i) => {
+    const e = objectAt(`edits[${i}]`, v);
+    refAt(`edits[${i}]`, e);
+    rationalAt(`edits[${i}].rate`, e['rate'], true);
+    wholeAt(`edits[${i}].duration`, e['duration'], 0, LIMITS.editFrames);
+    const list = listAt(`edits[${i}].placements`, e['placements'], LIMITS.placementsPerEdit);
+    placements += list.length;
+    if (placements > LIMITS.placements) refuse('campaign.edits', `contain more than ${LIMITS.placements} placements in total`);
+    list.forEach((p, j) => placementAt(`edits[${i}].placements[${j}]`, p));
+  });
+  const ids = new Set<string>();
+  x.deliveries.forEach((v, i) => deliveryAt(`deliveries[${i}]`, v, ids));
+  pending.forEach((v, i) => deliveryAt(`pendingDeliveries[${i}]`, v, ids));
+  listAt('campaign.restrictions', x.restrictions, LIMITS.restrictions).forEach((v, i) => {
+    const r = objectAt(`restrictions[${i}]`, v);
+    textAt(`restrictions[${i}].id`, r['id'], false, 128);
+    wholeAt(`restrictions[${i}].revision`, r['revision'], 0);
+    refAt(`restrictions[${i}].asset`, r['asset']);
+    spanAt(`restrictions[${i}].span`, r['span'], true);
+    instantAt(`restrictions[${i}].before`, r['before'], true);
+    instantAt(`restrictions[${i}].notBefore`, r['notBefore'], true);
+    listAt(`restrictions[${i}].territories`, r['territories'], LIMITS.listItems, true);
+    listAt(`restrictions[${i}].outlets`, r['outlets'], LIMITS.listItems, true);
+  });
+  listAt('campaign.alternates', x.alternates, LIMITS.alternates);
+  listAt('campaign.manifests', x.manifests, LIMITS.manifests).forEach((v, i) => {
+    const m = objectAt(`manifests[${i}]`, v);
+    sha(`manifests[${i}].sha256`, m['sha256']);
+    wholeAt(`manifests[${i}].frames`, m['frames'], 0, LIMITS.editFrames);
+    refAt(`manifests[${i}].edit`, m['edit']);
+    listAt(`manifests[${i}].parents`, m['parents'], LIMITS.manifestLinks);
+    listAt(`manifests[${i}].sources`, m['sources'], LIMITS.manifestLinks);
+  });
+  let hashes = 0;
+  listAt('campaign.mediaReports', x.mediaReports, LIMITS.mediaReports).forEach((v, i) => {
+    hashes += reportAt(`mediaReports[${i}]`, v);
+    if (hashes > LIMITS.reportHashes) refuse('campaign.mediaReports', `carry more than ${LIMITS.reportHashes} frame hashes in total`);
+  });
+  const approvalIds = new Set<string>();
+  listAt('campaign.approvals', x.approvals, LIMITS.approvals).forEach((v, i) => approvalAt(`approvals[${i}]`, v, approvalIds));
+  try {
+    analyzeCampaign(x); // throws on cycles in IDs, duplicate occurrences, invalid instants
+  } catch (e) {
+    if (e instanceof UserError) throw e;
+    throw new UserError(`The campaign cannot be analysed: ${(e as Error).message}`.slice(0, 300));
+  }
   return x;
 }
 
@@ -239,7 +461,7 @@ export async function previewIncident(d: Deps, ctx: Ctx, target: SavedTarget, op
   // Jira work follows real time. A saved simulation clock must not hide or invent holds.
   const live = withoutSimulation(s.campaign);
   const a = analyzeCampaign(live);
-  const plan = planRepairs(live, opts, a);
+  const plan = planRepairs(live, planOptionsOf(opts), a);
   return { proposal: proposeIncident(live, a, plan, ctx.installation), campaignId: s.campaign.id, campaignDigest: s.digest, revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
 }
 
@@ -665,8 +887,9 @@ export async function visibleAudit(d: Deps, ctx: Ctx, target: SavedTarget) {
   return trail;
 }
 
-export async function evidence(d: Deps, ctx: Ctx, target: SavedTarget, options: PlanOptions = {}, simulation?: unknown) {
+export async function evidence(d: Deps, ctx: Ctx, target: SavedTarget, requested: PlanOptions = {}, simulation?: unknown) {
   const s = await requireCampaign(d, ctx, target);
+  const options = planOptionsOf(requested);
   if (simulation !== undefined) {
     const c = validateCampaign(simulation);
     if (c.id !== s.campaign.id) throw new UserError('Campaign mismatch.');
