@@ -57,7 +57,7 @@ export function App() {
     backend.context().then(setCtx, () => setFailed(true));
   }, []);
   if (failed) return <div className="banner warn" role="alert">Could not load the Jira context.<button className="btn" onClick={() => location.reload()}>Retry</button></div>;
-  if (!ctx) return <div className="app muted">Loading…</div>;
+  if (!ctx) return <div className="app muted" role="status">Loading…</div>;
   if (ctx.moduleKey === 'cutrecall-issue-panel' && ctx.issueKey) return <IssuePanelHost issueKey={ctx.issueKey} />;
   return <Workbench siteUrl={ctx.siteUrl} />;
 }

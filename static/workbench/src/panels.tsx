@@ -153,7 +153,7 @@ export function RepairPanel({ s, a, onPreview, previewOn, plan, opts, setOpts }:
               {(['sharedEdit', 'substitute', 'slip', 'trim', 'reschedule', 'reExport'] as const).map((k) => (
                 <label key={k} className="row" style={{ gap: 4 }}>
                   {{ sharedEdit: 'Shared edit', substitute: 'Substitution', slip: 'Slip', trim: 'Trim', reschedule: 'Reschedule', reExport: 'Re-export' }[k]}
-                  <input type="number" min={0} step={0.5} value={costs[k]} onChange={(e) => setCost(k, Number(e.target.value))} aria-label={`${k} cost`} />
+                  <input type="number" min={0} step={0.5} value={costs[k]} onChange={(e) => setCost(k, Number(e.target.value))} aria-label={`${{ sharedEdit: 'Shared edit', substitute: 'Substitution', slip: 'Slip', trim: 'Trim', reschedule: 'Reschedule', reExport: 'Re-export' }[k]} cost`} />
                 </label>
               ))}
             </div>
