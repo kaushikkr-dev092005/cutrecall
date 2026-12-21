@@ -75,7 +75,10 @@ describe('releaseGateValidator (jira:workflowValidator handler)', () => {
     store.set('campaign:sample-livery-reveal:r1:c0', '{not json');
     const out = await releaseGateValidator({ issue: { key: 'KAN-1' } });
     expect(out.result).toBe(false);
-    expect(out.errorMessage).toMatch(/^CutRecall could not check KAN-1 .* stays blocked/);
+    expect(out.errorMessage).toMatch(/^CutRecall could not check KAN-1\. The transition stays blocked/);
+    // The parser's own error text is logged with a reference, never echoed into the Jira dialog.
+    expect(out.errorMessage).not.toMatch(/JSON|position/);
+    expect(out.errorMessage).toMatch(/Reference [0-9a-f]{12}/);
   });
 });
 

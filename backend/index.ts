@@ -4,6 +4,7 @@ import { forgeGraph, forgeJira, forgeKv } from './forge.ts';
 import * as svc from './service.ts';
 import * as rovo from './rovo.ts';
 import { ConflictError, GraphUnavailableError, UserError, type Ctx } from './ports.ts';
+import * as input from './input.ts';
 
 const deps: svc.Deps = { kv: forgeKv, jira: forgeJira, graph: forgeGraph };
 
@@ -22,7 +23,7 @@ function ctxOf(c: ForgeContext): Ctx {
     cloudId: c.cloudId ?? '',
     installation: c.installContext ?? c.cloudId ?? 'unknown',
     now: () => new Date().toISOString(),
-    correlationId: Math.random().toString(36).slice(2, 12),
+    correlationId: input.correlationId(),
   };
 }
 
@@ -35,10 +36,12 @@ async function wrap<T>(f: () => Promise<T>): Promise<Out<T>> {
     const err = e as Error & { status?: number };
     if (e instanceof ConflictError) return { ok: false, error: err.message, code: 'conflict' };
     if (e instanceof UserError) return { ok: false, error: err.message, code: 'user' };
-    if (err.status === 401 || err.status === 403) return { ok: false, error: err.message, code: 'permission' };
     if (e instanceof GraphUnavailableError) return { ok: false, error: `${err.message}. No current graph result. Previous records were left unchanged.`, code: 'unavailable' };
-    console.error('cutrecall resolver error', err.message);
-    return { ok: false, error: err.message, code: 'internal' };
+    // Platform and internal error text can carry response bodies or implementation detail: log it, show a reference.
+    const reference = input.correlationId();
+    console.error('cutrecall resolver error', reference, err.status ?? '', err.message);
+    if (err.status === 401 || err.status === 403) return { ok: false, error: `Jira refused this request for your account (HTTP ${err.status}). Check your permissions and try again. Reference ${reference}.`, code: 'permission' };
+    return { ok: false, error: `CutRecall could not complete this request. Nothing was changed by this step unless shown otherwise. Reference ${reference}.`, code: 'internal' };
   }
 }
 
@@ -120,21 +123,25 @@ resolver.define('listProjects', async () => wrap(() => forgeJira.projects()));
 
 resolver.define('previewIncident', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as svc.SavedTarget & { planOptions?: object };
-    return svc.previewIncident(deps, ctxOf(context as ForgeContext), p, p.planOptions ?? {});
+    const ctx = ctxOf(context as ForgeContext);
+    return svc.previewIncident(deps, ctx, input.savedTarget(payload), input.planOptions((payload as { planOptions?: unknown } | undefined)?.planOptions));
   }),
 );
 
-resolver.define('commitIncident', async ({ payload, context }) => wrap(() => svc.commitIncident(deps, ctxOf(context as ForgeContext), payload as unknown as svc.CommitInput)));
+resolver.define('commitIncident', async ({ payload, context }) =>
+  wrap(async () => {
+    const ctx = ctxOf(context as ForgeContext);
+    return svc.commitIncident(deps, ctx, input.commitRequest(payload));
+  }),
+);
 
 resolver.define('refreshGraph', async ({ payload, context }) =>
   wrap(async () => {
-    const key = String((payload as { issueKey?: string }).issueKey ?? '');
-    if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key)) throw new UserError('Enter a work item key such as LIV-1');
-    const p = payload as { campaignId: string; expectedRevision: number; digest: string };
-    return svc.refreshGraph(deps, ctxOf(context as ForgeContext), key, {
-      campaignId: p.campaignId, revision: p.expectedRevision, digest: p.digest,
-    });
+    const ctx = ctxOf(context as ForgeContext);
+    const key = input.issueKey((payload as { issueKey?: unknown } | undefined)?.issueKey);
+    const p = input.savedTarget(payload);
+    if (!p.digest) throw new UserError('Reload the campaign before reading linked work.');
+    return svc.refreshGraph(deps, ctx, key, { campaignId: p.campaignId, revision: p.expectedRevision, digest: p.digest });
   }),
 );
 
@@ -159,16 +166,18 @@ resolver.define('setMapping', async ({ payload, context }) =>
   }),
 );
 
-resolver.define('assignable', async ({ payload }) =>
+resolver.define('assignable', async ({ payload, context }) =>
   wrap(async () => {
-    const p = payload as { projectKey: string; query: string };
-    return forgeJira.assignable(p.projectKey, p.query);
+    ctxOf(context as ForgeContext);
+    const p = (payload ?? {}) as { projectKey?: unknown; query?: unknown };
+    return forgeJira.assignable(input.projectKey(p.projectKey), input.text(p.query, 100) ?? '');
   }),
 );
 
 resolver.define('evidence', async ({ payload, context }) => wrap(() => {
-  const p = payload as svc.SavedTarget & { planOptions?: object; simulation?: unknown };
-  return svc.evidence(deps, ctxOf(context as ForgeContext), p, p.planOptions, p.simulation);
+  const ctx = ctxOf(context as ForgeContext);
+  const p = (payload ?? {}) as { planOptions?: unknown; simulation?: unknown };
+  return svc.evidence(deps, ctx, input.savedTarget(payload), input.planOptions(p.planOptions), p.simulation);
 }));
 
 resolver.define('auditTrail', async ({ payload, context }) =>
@@ -212,10 +221,11 @@ export const rovoListPendingEvidence = async (p: SavedAction & { delivery?: stri
 
 export const rovoDraftRestriction = async (p: SavedAction & { issueKey?: string; text?: string; context?: ForgeContext & { jira?: { issueKey?: string | number } } }, context?: ForgeContext) =>
   withCampaign(p, context, async (s, ctx, target) => {
-    const key = p.issueKey?.trim().toUpperCase();
-    const issueKey = key && /^[A-Z][A-Z0-9_]+-\d+$/.test(key) ? key : p.context?.jira?.issueKey;
+    const key = typeof p.issueKey === 'string' ? p.issueKey.trim().toUpperCase() : '';
+    const issueKey = input.ISSUE_KEY.test(key) ? key : p.context?.jira?.issueKey;
+    const text = input.text(p.text, 2000);
     const stored = await svc.draftFromMessage(deps, ctx, { ...target,
-      ...(issueKey && !p.text ? { issueKey: String(issueKey) } : {}), ...(p.text ? { text: p.text } : {}), via: 'rovo' });
+      ...(issueKey && !text ? { issueKey: String(issueKey) } : {}), ...(text ? { text } : {}), via: 'rovo' });
     return rovo.describeDraft(s.campaign, s.revision, stored);
   });
 
@@ -252,13 +262,16 @@ export const releaseGateValidator = async (args: ValidatorArgs) => {
     cloudId: args.context?.cloudId ?? '',
     installation: args.context?.cloudId ?? 'unknown',
     now: () => new Date().toISOString(),
-    correlationId: Math.random().toString(36).slice(2, 12),
+    correlationId: input.correlationId(),
   };
+  if (!input.ISSUE_KEY.test(key)) return { result: false, errorMessage: 'CutRecall could not identify this work item. Retry the transition with a valid issue key.' };
   try {
     const g = await svc.gateCheck(deps, ctx, key);
     return g.allow ? { result: true } : { result: false, errorMessage: g.message };
   } catch (e) {
-    console.error('cutrecall release gate error', (e as Error).message);
-    return { result: false, errorMessage: `CutRecall could not check ${key} (${(e as Error).message}). The transition stays blocked until the check succeeds. Retry in a moment.` };
+    // A user-facing reason is safe to show; anything else is logged and referenced, never echoed into Jira.
+    console.error('cutrecall release gate error', ctx.correlationId, (e as Error).message);
+    const reason = e instanceof UserError || e instanceof ConflictError ? ` (${e.message})` : '';
+    return { result: false, errorMessage: `CutRecall could not check ${key}${reason}. The transition stays blocked until the check succeeds. Retry in a moment. Reference ${ctx.correlationId}.` };
   }
 };
