@@ -1,0 +1,52 @@
+{
+  "study": "tangent-last-tenth",
+  "labeller": "independent pixel judge (Python and FFmpeg, exact RGB match)",
+  "startedAt": "2026-12-21T22:26:39Z",
+  "finishedAt": "2026-12-21T22:26:42Z",
+  "sawToolOutputFirst": false,
+  "protocol": "every frame of every cut, byte-identical RGB match against the restricted source frames",
+  "sourceFrames": 1320,
+  "restrictedFramesIdenticalToOtherSourceFrames": 0,
+  "cuts": [
+    {
+      "kit": "Cut 1",
+      "uses": "yes",
+      "ranges": "0-9",
+      "seconds": 0,
+      "done": true,
+      "framesJudged": 322
+    },
+    {
+      "kit": "Cut 2",
+      "uses": "no",
+      "ranges": "",
+      "seconds": 0,
+      "done": true,
+      "framesJudged": 423
+    },
+    {
+      "kit": "Cut 3",
+      "uses": "no",
+      "ranges": "",
+      "seconds": 0,
+      "done": true,
+      "framesJudged": 300
+    },
+    {
+      "kit": "Cut 4",
+      "uses": "yes",
+      "ranges": "82-249",
+      "seconds": 0,
+      "done": true,
+      "framesJudged": 412
+    },
+    {
+      "kit": "Cut 5",
+      "uses": "yes",
+      "ranges": "0-49",
+      "seconds": 0,
+      "done": true,
+      "framesJudged": 268
+    }
+  ]
+}

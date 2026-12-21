@@ -1,0 +1,179 @@
+{
+  "generatedAt": "2026-12-21T22:03:08.679Z",
+  "study": "tangent-last-tenth",
+  "sourceFrames": 1320,
+  "restriction": {
+    "id": "livery-hold-1",
+    "label": "Sponsor livery shot on hold",
+    "start": 342,
+    "end": 510,
+    "reason": "The pit-straight pass and side close-up of the 1989 car show sponsor branding that is awaiting clearance.",
+    "authority": "Channel owner",
+    "before": "2026-12-24T18:00:00+05:30"
+  },
+  "kitOrder": [
+    {
+      "kit": "Cut 1",
+      "id": "promo",
+      "frames": 322
+    },
+    {
+      "kit": "Cut 2",
+      "id": "lasttenth",
+      "frames": 423
+    },
+    {
+      "kit": "Cut 3",
+      "id": "gears",
+      "frames": 300
+    },
+    {
+      "kit": "Cut 4",
+      "id": "teaser",
+      "frames": 412
+    },
+    {
+      "kit": "Cut 5",
+      "id": "story",
+      "frames": 268
+    }
+  ],
+  "cuts": [
+    {
+      "id": "teaser",
+      "label": "Teaser",
+      "frames": 412,
+      "status": "hold",
+      "statusLabel": "Hold",
+      "engine": [
+        {
+          "start": 82,
+          "end": 250
+        }
+      ],
+      "pixels": [
+        {
+          "start": 82,
+          "end": 250
+        }
+      ],
+      "engineEqualsPixels": true,
+      "verification": "decoded-match",
+      "framesCompared": 412
+    },
+    {
+      "id": "story",
+      "label": "Story cut (made from the teaser render)",
+      "frames": 268,
+      "status": "hold",
+      "statusLabel": "Hold",
+      "engine": [
+        {
+          "start": 0,
+          "end": 50
+        }
+      ],
+      "pixels": [
+        {
+          "start": 0,
+          "end": 50
+        }
+      ],
+      "engineEqualsPixels": true,
+      "verification": "decoded-match",
+      "framesCompared": 268
+    },
+    {
+      "id": "promo",
+      "label": "Promo",
+      "frames": 322,
+      "status": "hold",
+      "statusLabel": "Hold",
+      "engine": [
+        {
+          "start": 0,
+          "end": 10
+        }
+      ],
+      "pixels": [
+        {
+          "start": 0,
+          "end": 10
+        }
+      ],
+      "engineEqualsPixels": true,
+      "verification": "decoded-match",
+      "framesCompared": 322
+    },
+    {
+      "id": "lasttenth",
+      "label": "The Last Tenth cut",
+      "frames": 423,
+      "status": "awaiting-approval",
+      "statusLabel": "Awaiting approval",
+      "engine": [],
+      "pixels": [],
+      "engineEqualsPixels": true,
+      "verification": "decoded-match",
+      "framesCompared": 423
+    },
+    {
+      "id": "gears",
+      "label": "Gearbox explainer",
+      "frames": 300,
+      "status": "awaiting-approval",
+      "statusLabel": "Awaiting approval",
+      "engine": [],
+      "pixels": [],
+      "engineEqualsPixels": true,
+      "verification": "decoded-match",
+      "framesCompared": 300
+    }
+  ],
+  "stale": {
+    "cut": "teaser",
+    "correctedTimelineWithOldRender": {
+      "status": "replacement-awaiting-verification",
+      "verification": "stale",
+      "label": "Stale export",
+      "message": "This file was rendered from teaser@1, but the delivery now uses teaser@2. It is the old export.",
+      "affected": []
+    },
+    "correctedTimelineWithNewRender": {
+      "status": "awaiting-approval",
+      "verification": "decoded-match",
+      "label": "Exact decoded match",
+      "message": "Every one of 412 decoded frames equals the frame the timeline predicts.",
+      "affected": []
+    }
+  },
+  "crops": [
+    {
+      "variant": "centre 80% crop, lossy",
+      "filter": "crop=iw*0.8:ih*0.8,scale=640:360",
+      "truthFrames": 168,
+      "foundFrames": 168,
+      "truePositives": 168,
+      "falsePositives": 0,
+      "falseNegatives": 0
+    },
+    {
+      "variant": "9:16 vertical crop, centred, lossy",
+      "filter": "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=202:360",
+      "truthFrames": 168,
+      "foundFrames": 159,
+      "truePositives": 159,
+      "falsePositives": 0,
+      "falseNegatives": 9
+    },
+    {
+      "variant": "9:16 vertical crop, 20% off centre, lossy",
+      "filter": "crop=ih*9/16:ih:iw*0.2:0,scale=202:360",
+      "truthFrames": 168,
+      "foundFrames": 3,
+      "truePositives": 3,
+      "falsePositives": 0,
+      "falseNegatives": 165
+    }
+  ]
+}
