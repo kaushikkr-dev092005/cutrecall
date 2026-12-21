@@ -6,7 +6,7 @@ The shipped `manifest.yml` does **not** request any Confluence scope or module. 
 
 ## What it does
 
-1. **Bind.** In *Release gate & intake → Policy source in Confluence*, a producer chooses a restriction, enters a page ID (or pastes the page link) and pastes the passage the rule comes from. The backend (`bindPolicySource`) re-reads the page **as that user**. It requires the passage to appear exactly once on the current version and returns a proposal: page ID, reviewed version, passage and web link. The confirm step shows exactly what will be stored. The structured rule (frames, *restricted before*, *restricted from*) is pre-filled with the **current** rule, and the producer confirms or edits it by hand. Nothing is parsed out of page text, and no AI summary is involved. Confirming applies `bindPolicyEvidence` to the working copy. The producer then saves as usual, which creates a new campaign revision.
+1. **Bind.** In *Release gate & intake → Policy source in Confluence*, a producer chooses a restriction, enters a page ID (or pastes the page link) and pastes the passage the rule comes from. The backend (`bindPolicySource`) re-reads the page **as that user**. It requires the passage to appear exactly once on the current version and returns a proposal: page ID, reviewed version, passage and web link. The confirm step shows exactly what will be stored. The structured rule (frames, *restricted before*, *restricted from*) is pre-filled with the **current** rule, and the producer confirms or edits it by hand. Nothing is parsed out of page text, and no automated summary is involved. Confirming applies `bindPolicyEvidence` to the working copy. The producer then saves as usual, which creates a new campaign revision.
 2. **Check.** `checkPolicySources` re-reads every bound page as the current user and classifies each binding:
    - `current`: same version, passage present.
    - `version-changed`: newer version, passage still present word for word. Returns a review diff.
@@ -82,9 +82,10 @@ Record the site, date, person and result for each step in `docs/EVIDENCE.md` bef
 
 1. On a test site with Jira and Confluence, add `read:page:confluence` (and optionally `app.compatibility`), then deploy and upgrade the installation. Note whether admin consent was requested in Jira, Confluence or both.
 2. Confirm that the Jira-only installation (scope absent) still loads the racing sample, saves and runs the release gate. The policy panel must say "Confluence not connected" after a check.
-3. Bind a restriction to a real page passage. Confirm that the stored evidence shows the right page ID, version and `https://` link.
-4. Edit the page without touching the passage. *Check policy pages now* must show **New page version: review** with both versions' surroundings.
-5. Change the lift time in the passage. The check must show **Passage changed: review** and list only the deliveries that use that restriction's frames.
-6. Remove the checking user's access to the page, or restrict the page. The check must show **Not accessible: review**. Inspect the network response to confirm it contains no page title or text.
-7. Wire `policyReviewFor` into the gate (see the integrator note in `backend/policy.ts`). Then confirm that a dependent delivery's transition is refused with "policy source changed — review", and that an unrelated delivery is not.
-8. Re-bind to the new version and save. The refusal must clear.
+3. Sign in as a user who has **not yet granted** the new Confluence scope, then *Read page and propose*. Record whether Forge shows a consent prompt. The adapter maps any call the runtime refuses to "not connected". If that hides the consent error, the resolver must let it through: report this instead of claiming the step passed.
+4. Bind a restriction to a real page passage. Confirm that the stored evidence shows the right page ID, version and `https://` link.
+5. Edit the page without touching the passage. *Check policy pages now* must show **New page version: review** with both versions' surroundings.
+6. Change the lift time in the passage. The check must show **Passage changed: review** and list only the deliveries that use that restriction's frames.
+7. Remove the checking user's access to the page, or restrict the page. The check must show **Not accessible: review**. Inspect the network response to confirm it contains no page title or text.
+8. Wire `policyReviewFor` into the gate (see the integrator note in `backend/policy.ts`). Then confirm that a dependent delivery's transition is refused with "policy source changed — review", and that an unrelated delivery is not.
+9. Re-bind to the new version and save. The refusal must clear.
