@@ -1,5 +1,7 @@
 """Reads every file written by tools/export-samples-otio.mts with the official OpenTimelineIO library."""
-import glob, opentimelineio as otio
+import glob, sys, opentimelineio as otio
+if not glob.glob('tmp/otio/*.otio'):
+    sys.exit('no exported files in tmp/otio; run node tools/export-samples-otio.mts first')
 for p in sorted(glob.glob('tmp/otio/*.otio')):
     t = otio.adapters.read_from_file(p)
     clips = list(t.find_clips())

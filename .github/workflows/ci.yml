@@ -1,24 +1,60 @@
 name: ci
-on: [push, pull_request]
+
+# Pushes build only master; every other branch is built once, through its pull request.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+# A newer run on the same branch or pull request replaces the older one.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CUTRECALL_PORT: '4173'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm run test
-      - run: npm run verify:offline
-      - run: npm run build
-      - run: node tools/validate-manifest.mjs
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python kit/verify_kit.py
-      # No live credentials in CI. `forge lint` and the live smoke check run on an authorized machine only.
+      - name: Install FFmpeg and OpenTimelineIO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          python -m pip install opentimelineio==0.18.1
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run verify:offline
+      - run: npm run build
+      - run: npm run validate:manifest
+      - run: npm run verify:media
+      - run: npm run verify:kit -- --media
+      - run: npm run verify:otio-export
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      # No secrets and no Forge login in CI. `forge lint`, deploy, install and the live Graph and Rovo checks run on an authorized machine only.
