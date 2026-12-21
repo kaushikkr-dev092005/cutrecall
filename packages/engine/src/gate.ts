@@ -33,6 +33,17 @@ export function clearanceOf(d: DeliveryAnalysis): Clearance {
   }
 }
 
+/**
+ * The campaign as an authoritative decision must see it: without the workbench's "Simulate as of"
+ * clock. A simulated clock can mark a delivery published (skipping render, approval and early-release
+ * checks), so the gate, the Release clearance field and proposed Jira work never use it.
+ */
+export function withoutSimulation(c: Campaign): Campaign {
+  if (!('asOf' in c)) return c;
+  const { asOf: _simulated, ...rest } = c;
+  return rest;
+}
+
 /** Deliveries a work item stands for: its own Jira link, or a confirmed mapping. */
 export function deliveriesForIssue(c: Campaign, issueKey: string, mappings: readonly WorkLink[] = []): Delivery[] {
   const mapped = new Set(mappings.filter((m) => m.issueKey === issueKey && m.deliveryId).map((m) => m.deliveryId!));
@@ -105,8 +116,8 @@ function lineFor(c: Campaign, a: CampaignAnalysis, d: DeliveryAnalysis, now: str
       reason = `${name}: ${d.headline}.`;
   }
   let blocks = BLOCKING.has(clearance);
-  // Publishing earlier than planned is publishing now: check the restriction at this instant too.
-  if (!blocks && !d.published && parseInstant(now) < parseInstant(d.delivery.publishAt)) {
+  // Publishing earlier or later than planned is publishing now: check the restriction at this instant too.
+  if (!blocks && !d.published && parseInstant(now) !== parseInstant(d.delivery.publishAt)) {
     const early = deliveryFindings(a.index, d.delivery, {}, now).filter((f) => f.policy.applies && f.certainty === 'exact');
     if (early.length) {
       blocks = true;
@@ -123,8 +134,11 @@ export function releaseGate(c: Campaign, issueKey: string, o: { now: string; map
   parseInstant(o.now);
   const ds = deliveriesForIssue(c, issueKey, o.mappings);
   if (!ds.length) return { allow: true, message: `${issueKey} is not linked to a CutRecall delivery.`, lines: [], checkedAt: o.now };
-  const a = o.analysis ?? analyzeCampaign(c);
-  const lines = ds.map((d) => lineFor(c, a, a.deliveries.find((x) => x.delivery.id === d.id)!, o.now));
+  // Real time only. An analysis made under a simulated clock is discarded, never trusted.
+  const live = withoutSimulation(c);
+  const planning = o.analysis && o.analysis.index.campaign.asOf === undefined && !o.analysis.deliveries.some((x) => x.published);
+  const a = planning ? o.analysis! : analyzeCampaign(live);
+  const lines = ds.map((d) => lineFor(live, a, a.deliveries.find((x) => x.delivery.id === d.id)!, o.now));
   const blocking = lines.filter((l) => l.blocks);
   if (!blocking.length) return { allow: true, message: lines.map((l) => `${l.label}: ${l.clearance}`).join('; '), lines, checkedAt: o.now };
   const text = `CutRecall release gate: ${blocking.map((l) => l.reason).join(' ')}`;

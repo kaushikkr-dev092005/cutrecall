@@ -6,7 +6,14 @@
 import type { recheckGraph } from './service.ts';
 import { analyzeCampaign, planRepairs, inclusiveLabel, pathSummary, describeInstant, parseInstant, assetKey, type Campaign } from '../packages/engine/src/index.ts';
 
-const tag = (c: Campaign, revision: number) => ({ campaign: c.label, campaignRevision: revision, sampleData: c.synthetic, computedBy: 'Saved campaign only. For current linked work use Check handoff.' });
+const tag = (c: Campaign, revision: number) => ({
+  campaign: c.label, campaignRevision: revision, sampleData: c.synthetic, computedBy: 'Saved campaign only. For current linked work use Check handoff.',
+  // Say so whenever these answers come from a "Simulate as of" clock rather than real time.
+  ...(c.asOf ? {
+    simulatedClock: c.asOf,
+    clockNote: `This saved revision carries a simulated publication clock (as of ${c.asOf}). Statuses such as Published or Takedown required reflect that simulation, not real time. The release gate, the Release clearance field and proposed Jira work ignore the simulation. Tell the user before quoting any status.`,
+  } : {}),
+});
 
 function findDelivery(c: Campaign, q: string | undefined) {
   if (!q) return undefined;

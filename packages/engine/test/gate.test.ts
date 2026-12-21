@@ -47,10 +47,11 @@ describe('release gate', () => {
     expect(releaseGate(noApproval, 'KAN-2', { now: '2026-12-20T17:55:00+05:30', mappings: map }).lines[0]!.clearance).toBe('Awaiting approval');
   });
 
-  it('refuses a cut that is already public with restricted frames', () => {
+  it('refuses a cut with restricted frames even when the saved clock simulates it as already public', () => {
+    // The simulated clock is a planning view. The gate decides on real time, so the cut is on Hold.
     const c = setAsOf(racing().campaign, '2026-12-20T17:50:00+05:30');
     const g = releaseGate(c, 'KAN-1', { now: '2026-12-20T17:50:00+05:30', mappings: map });
-    expect(g.lines[0]!.clearance).toBe('Takedown required');
+    expect(g.lines[0]!.clearance).toBe('Hold');
     expect(g.allow).toBe(false);
   });
 

@@ -35,6 +35,7 @@ import {
   type WorkLink,
 } from '../packages/engine/src/index.ts';
 import { ConflictError, UserError, type ConfluencePort, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
+import { withoutSimulation } from '../packages/engine/src/index.ts';
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
 import { acquireLock, releaseLock, stillHeld } from './locks.ts';
@@ -235,9 +236,11 @@ export async function auditTrail(d: Deps, campaignId: string, limit = 200): Prom
 /** Server-side dry run. Recomputes from the stored revision; never trusts a client-supplied analysis. */
 export async function previewIncident(d: Deps, ctx: Ctx, target: SavedTarget, opts: PlanOptions = {}): Promise<{ proposal: IncidentProposal; campaignId: string; campaignDigest: string; revision: number; plan: { cost: number; status: string; chosen: string[] } }> {
   const s = await requireCampaign(d, ctx, target);
-  const a = analyzeCampaign(s.campaign);
-  const plan = planRepairs(s.campaign, opts, a);
-  return { proposal: proposeIncident(s.campaign, a, plan, ctx.installation), campaignId: s.campaign.id, campaignDigest: s.digest, revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
+  // Jira work follows real time. A saved simulation clock must not hide or invent holds.
+  const live = withoutSimulation(s.campaign);
+  const a = analyzeCampaign(live);
+  const plan = planRepairs(live, opts, a);
+  return { proposal: proposeIncident(live, a, plan, ctx.installation), campaignId: s.campaign.id, campaignDigest: s.digest, revision: s.revision, plan: { cost: plan.solve.cost, status: plan.solve.status, chosen: plan.chosen.map((x) => x.label) } };
 }
 
 export interface CommitInput extends SavedTarget {
@@ -758,7 +761,9 @@ export async function syncClearance(d: Deps, ctx: Ctx, target?: CheckTarget): Pr
   if (!s) throw new UserError('No campaign saved yet.');
   if (target && (target.revision !== s.revision || target.digest !== s.digest)) throw new ConflictError('Reload before syncing a newer campaign revision.');
   const mappings = (await d.kv.get<WorkLink[]>(`mappings:${s.campaign.id}`)) ?? [];
-  const values = clearanceByIssue(s.campaign, analyzeCampaign(s.campaign), mappings);
+  // Never write Published or Clear from a simulated clock: the field reflects real-time clearance.
+  const live = withoutSimulation(s.campaign);
+  const values = clearanceByIssue(live, analyzeCampaign(live), mappings);
   const updates: { issueId: string; value: string; key: string }[] = [];
   const skipped: { key: string; why: string }[] = [];
   for (const [key, value] of values) {
