@@ -161,7 +161,7 @@ resolver.define('setMapping', async ({ payload, context }) =>
     const p = payload as unknown as MappingRequest;
     const ctx = ctxOf(context as ForgeContext);
     await svc.reviewMapping(deps, ctx, p);
-    await svc.setMapping(deps, p.campaignId, { issueKey: p.issueKey, deliveryId: p.deliveryId, source: 'manual' }, p.previous);
+    await svc.setMapping(deps, p.campaignId, { issueKey: p.issueKey, deliveryId: p.deliveryId, source: 'manual' }, p.previous, ctx);
     return { issueKey: p.issueKey, deliveryId: p.deliveryId };
   }),
 );
