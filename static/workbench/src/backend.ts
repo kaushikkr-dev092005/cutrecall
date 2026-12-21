@@ -3,6 +3,7 @@
  * clearly labeled local preview: browser storage only, and every Atlassian integration is disconnected.
  */
 import type { GraphReview } from '../../../backend/service.ts';
+import type { BindResult, PolicyCheckResult } from '../../../backend/policy.ts';
 import { campaignDigest, type Campaign } from '@cutrecall/engine';
 
 export type Integration = 'verified' | 'unverified' | 'disconnected' | 'failed';
@@ -114,6 +115,18 @@ class LocalBackend implements Backend {
 }
 
 export const backend: Backend = isForge() ? new ForgeBackend() : new LocalBackend();
+
+/* Policy sources bound to Confluence (R04). The local preview never reaches Confluence. */
+type Pinned = { campaignId?: string; expectedRevision?: number; digest?: string };
+const CONFLUENCE_LOCAL: Out<never> = { ok: false, error: 'Confluence not connected: the local preview has no Atlassian connection.', code: 'disconnected' };
+
+export function bindPolicySource(target: Pinned, input: { restrictionId: string; pageId: string; passage: string }): Promise<Out<BindResult>> {
+  return backend.kind === 'local' ? Promise.resolve(CONFLUENCE_LOCAL) : backend.call<BindResult>('bindPolicySource', { ...target, ...input });
+}
+
+export function checkPolicySources(target: Pinned): Promise<Out<PolicyCheckResult>> {
+  return backend.kind === 'local' ? Promise.resolve(CONFLUENCE_LOCAL) : backend.call<PolicyCheckResult>('checkPolicySources', { ...target });
+}
 
 /** SHA-256 of a local file computed in the browser. The file never leaves the device. */
 export async function hashFile(file: File): Promise<string> {

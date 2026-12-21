@@ -34,6 +34,7 @@ import {
 import { backend, download } from './backend.ts';
 import { assetSprite, type SessionApi } from './state.ts';
 import { FrameView, when } from './views.tsx';
+import { PolicySource } from './PolicySource.tsx';
 import './features.css';
 
 type S = SessionApi;
@@ -301,6 +302,7 @@ export function ReleasePanel({ s, a }: { s: S; a: CampaignAnalysis }) {
         </details>
       </div>
       <Intake s={s} />
+      <PolicySource s={s} />
     </div>
   );
 }

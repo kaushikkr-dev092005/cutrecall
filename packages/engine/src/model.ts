@@ -118,6 +118,8 @@ export interface PolicyEvidence {
   readonly ref: string;
   readonly revision?: string;
   readonly excerpt?: string;
+  /** Web link to the source, e.g. the Confluence page the passage was confirmed from. */
+  readonly link?: string;
 }
 
 export interface Restriction {

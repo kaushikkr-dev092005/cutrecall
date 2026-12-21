@@ -3,10 +3,12 @@ import Resolver from '@forge/resolver';
 import { forgeGraph, forgeJira, forgeKv } from './forge.ts';
 import * as svc from './service.ts';
 import * as rovo from './rovo.ts';
+import * as policy from './policy.ts';
+import { forgeConfluence } from './confluence.ts';
 import { ConflictError, GraphUnavailableError, UserError, type Ctx } from './ports.ts';
 import * as input from './input.ts';
 
-const deps: svc.Deps = { kv: forgeKv, jira: forgeJira, graph: forgeGraph };
+const deps: svc.Deps = { kv: forgeKv, jira: forgeJira, graph: forgeGraph, confluence: forgeConfluence };
 
 interface ForgeContext {
   accountId?: string;
@@ -112,6 +114,15 @@ resolver.define('setDraftState', async ({ payload, context }) =>
     return svc.setDraftState(deps, ctxOf(context as ForgeContext), p, String(p.id ?? ''), p.state);
   }),
 );
+
+// R04: policy passages bound to Confluence page versions. Proposes evidence; never changes the campaign.
+resolver.define('bindPolicySource', async ({ payload, context }) => wrap(() => {
+  const p = payload as svc.SavedTarget & { restrictionId?: string; pageId?: string; passage?: string };
+  return policy.bindPolicySource(deps, ctxOf(context as ForgeContext), p, { restrictionId: String(p.restrictionId ?? ''), pageId: String(p.pageId ?? ''), passage: String(p.passage ?? '').slice(0, 4000) });
+}));
+
+resolver.define('checkPolicySources', async ({ payload, context }) =>
+  wrap(() => policy.checkPolicySources(deps, ctxOf(context as ForgeContext), payload as unknown as svc.SavedTarget)));
 
 resolver.define('syncClearance', async ({ payload, context }) => wrap(() => {
   const p = payload as { campaignId: string; revision: number; digest: string };

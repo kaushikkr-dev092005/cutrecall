@@ -85,6 +85,32 @@ export class GraphUnavailableError extends Error {
   }
 }
 
+/** One Confluence page as the signed-in user can read it. `text` is plain text of the body. */
+export interface ConfluencePage {
+  readonly id: string;
+  readonly title: string;
+  readonly version: number;
+  readonly lastModified: string;
+  readonly text: string;
+  /** Absolute https web link, when Confluence returned one. */
+  readonly link?: string;
+}
+
+/**
+ * Result of reading a page. Never carries a response body for a refusal: a page the user cannot
+ * read is reported as not accessible and nothing else.
+ */
+export type ConfluenceRead =
+  | { readonly state: 'ok'; readonly page: ConfluencePage }
+  | { readonly state: 'not-accessible' }
+  | { readonly state: 'not-connected' }
+  | { readonly state: 'unavailable' };
+
+export interface ConfluencePort {
+  /** Read one page (optionally a previous published version) as the signed-in user. */
+  page(id: string, version?: number): Promise<ConfluenceRead>;
+}
+
 export interface Ctx {
   readonly accountId: string;
   readonly cloudId: string;

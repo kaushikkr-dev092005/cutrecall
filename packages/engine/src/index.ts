@@ -24,3 +24,4 @@ export * from './gate.ts';
 export * from './intake.ts';
 export * from './still.ts';
 export * from './otio-export.ts';
+export * from './policy-source.ts';

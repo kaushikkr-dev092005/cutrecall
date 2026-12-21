@@ -34,7 +34,7 @@ import {
   type PlanOptions,
   type WorkLink,
 } from '../packages/engine/src/index.ts';
-import { ConflictError, UserError, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
+import { ConflictError, UserError, type ConfluencePort, type Ctx, type GraphPort, type JiraPort, type Kv } from './ports.ts';
 
 import { visibleSource, visibleIssue, requireSources } from './access.ts';
 import { acquireLock, releaseLock, stillHeld } from './locks.ts';
@@ -54,6 +54,8 @@ export interface Deps {
   readonly kv: Kv;
   readonly jira?: JiraPort;
   readonly graph?: GraphPort;
+  /** Optional. Absent or unscoped means "Confluence not connected"; Jira-only installations never need it. */
+  readonly confluence?: ConfluencePort;
 }
 
 /** Validate an untrusted campaign object at the trust boundary. Analysis would also throw on bad shapes. */
