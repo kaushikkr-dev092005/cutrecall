@@ -23,7 +23,7 @@
 | OpenTimelineIO 0.18.1 | 13 exports read, including the repaired teaser |
 | Independent kit | 7 timelines, 8 cases, 24 boundaries, 960 decoded-frame comparisons passed |
 
-Local re-run on 21 December 2026 (macOS, Node 26.3.0, npm 12.2.0) on the production-hardening base with the tooling changes: `npm ci` passed with npm 12 and npm 11, and type check, build and manifest validation passed. Engine 111 passed, integration 87 passed, offline 19 passed and 28 browser tests passed on a non-default port (`CUTRECALL_PORT=4391`). `verify:media` matched 23 files and 4,538 decoded frames. `python3 kit/verify_kit.py --media` passed 960 decoded-frame comparisons. The OpenTimelineIO reader was not run on that machine because the Python package is not installed, so the 13-export result above is the 20 December record. Counts after the other branches are merged are in [the implementation status](docs/IMPLEMENTATION.md).
+Final run on 21 December 2026 on `feature/production-hardening` (macOS, Node 26.3.0, npm 12.2.0): `npm ci` passed with npm 12 and npm 11; type check, build and manifest validation passed; engine 303 passed, integration 187 passed, offline 19 passed, 54 browser tests passed; `verify:media` matched 23 files and 4,538 decoded frames; the kit checker passed 960 decoded-frame comparisons. The OpenTimelineIO reader was not run on that machine because the Python package is not installed, so the 13-export result above is the 20 December record. The table above is the 20 December record for `feature/graph-rovo-handoff`; what changed since, with the failing case behind each change, is in [the implementation status](docs/IMPLEMENTATION.md).
 
 The samples are synthetic and no editor study has been run. This repository makes no time-saving claim.
 
