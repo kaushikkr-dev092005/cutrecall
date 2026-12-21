@@ -2,7 +2,7 @@
  * Independent-editor validation study on real footage (R05 in docs/IMPLEMENTATION.md).
  *
  *   node tools/validation-study.mts build   <spec.json> <workdir>
- *   node tools/validation-study.mts compare <workdir> <labels.json> [result.md]
+ *   node tools/validation-study.mts compare <workdir> <labels.json>[,<more.json>] [result.md]
  *
  * `build` cuts lossless derived deliveries from one owned source clip, writes their OTIO timelines,
  * runs the engine and two engine-independent checks (decoded pixels and a perceptual crop search), and
@@ -251,41 +251,45 @@ function parseRanges(text: string, frames: number): Span[] {
   return spansOf([...new Set(out)]);
 }
 
-function compare(workdir: string, labelsPath: string, outPath?: string): void {
+interface Labels { study: string; labeller: string; startedAt: string; finishedAt: string; protocol?: string; cuts: { kit: string; uses: 'yes' | 'no' | null; ranges: string; seconds: number; framesJudged?: number }[] }
+
+/** `labelsPaths` is one labels file or several separated by commas; each labeller gets its own section. */
+function compare(workdir: string, labelsPaths: string, outPath?: string): void {
   const sealed = JSON.parse(readFileSync(join(workdir, 'sealed', 'engine.json'), 'utf8')) as {
     study: string; sourceFrames: number; restriction: Spec['restriction']; kitOrder: { kit: string; id: string; frames: number }[];
     cuts: { id: string; label: string; frames: number; statusLabel: string; engine: Span[]; pixels: Span[]; engineEqualsPixels: boolean; verification: string; framesCompared: number | null }[];
     stale: { cut: string; correctedTimelineWithOldRender: { verification: string; label: string }; correctedTimelineWithNewRender: { verification: string; label: string } };
     crops: { variant: string; truthFrames: number; foundFrames: number; truePositives: number; falsePositives: number; falseNegatives: number }[];
   };
-  const labels = JSON.parse(readFileSync(labelsPath, 'utf8')) as { study: string; labeller: string; startedAt: string; finishedAt: string; cuts: { kit: string; uses: 'yes' | 'no' | null; ranges: string; seconds: number }[] };
-  if (labels.study !== sealed.study) die(`These labels are for ${labels.study}, not ${sealed.study}.`);
   const count = (s: readonly Span[]) => s.reduce((n, x) => n + x.end - x.start, 0);
-  const rows = sealed.kitOrder.map((k) => {
-    const cut = sealed.cuts.find((c) => c.id === k.id)!;
-    const l = labels.cuts.find((x) => x.kit === k.kit) ?? die(`No label for ${k.kit}`);
-    const human = l.uses === 'yes' ? parseRanges(l.ranges, cut.frames) : [];
-    const h = new Set(human.flatMap((s) => Array.from({ length: s.end - s.start }, (_, i) => s.start + i)));
-    const e = new Set(cut.engine.flatMap((s) => Array.from({ length: s.end - s.start }, (_, i) => s.start + i)));
-    const onlyHuman = spansOf([...h].filter((f) => !e.has(f))), onlyEngine = spansOf([...e].filter((f) => !h.has(f)));
-    return { ...k, cut, l, human, onlyHuman, onlyEngine, holdAgrees: (h.size > 0) === (e.size > 0), exact: sameSpans(human, cut.engine) };
-  });
+  const framesOf = (s: readonly Span[]) => new Set(s.flatMap((x) => Array.from({ length: x.end - x.start }, (_, i) => x.start + i)));
   const L: string[] = [];
-  L.push(`# Editor validation result: ${sealed.study}`, '', `Labels by ${labels.labeller || 'unnamed'}, started ${labels.startedAt}, finished ${labels.finishedAt}. Labelled from the kit before any tool output was shown. One person, one session: a case study, not a measurement of accuracy.`, '');
-  L.push(`Restricted: ${sealed.restriction.label}, source frames ${sealed.restriction.start}–${sealed.restriction.end - 1} of ${sealed.sourceFrames}.`, '');
-  L.push('| Cut (kit name) | Person: uses restricted? | Person: output frames | Time (s) | CutRecall status | CutRecall output frames | Decoded pixels | Hold agrees | Frames agree |', '|---|---|---|---|---|---|---|---|---|');
-  for (const r of rows) L.push(`| ${r.cut.label} (${r.kit}) | ${r.l.uses ?? '—'} | ${label(r.human)} | ${r.l.seconds} | ${r.cut.statusLabel} | ${label(r.cut.engine)} | ${label(r.cut.pixels)} | ${r.holdAgrees ? 'yes' : '**no**'} | ${r.exact ? 'yes' : '**no**'} |`);
-  const missedByPerson = rows.filter((r) => count(r.cut.engine) > 0 && !r.human.length), falseByPerson = rows.filter((r) => !count(r.cut.engine) && r.human.length);
-  L.push('', `Cuts: ${rows.length}. Holds found by CutRecall: ${rows.filter((r) => count(r.cut.engine) > 0).length}. Hold decision agrees on ${rows.filter((r) => r.holdAgrees).length} of ${rows.length}; frame ranges agree exactly on ${rows.filter((r) => r.exact).length} of ${rows.length}. Total labelling time ${rows.reduce((n, r) => n + r.l.seconds, 0)} s.`);
-  L.push(`CutRecall equals the decoded-pixel trace on ${sealed.cuts.filter((c) => c.engineEqualsPixels).length} of ${sealed.cuts.length} cuts (that trace uses frame hashes only, no timeline).`, '');
-  L.push('## Discrepancies', '');
-  const diffs = rows.filter((r) => !r.exact);
-  if (!diffs.length) L.push('None.');
-  for (const r of diffs) L.push(`- ${r.cut.label} (${r.kit}): person only ${label(r.onlyHuman)}; CutRecall only ${label(r.onlyEngine)}. Decoded pixels say ${label(r.cut.pixels)}.`);
-  if (missedByPerson.length) L.push('', `Holds the person did not mark: ${missedByPerson.map((r) => r.cut.label).join(', ')}.`);
-  if (falseByPerson.length) L.push('', `Cuts the person marked that CutRecall and the pixel trace call clean: ${falseByPerson.map((r) => r.cut.label).join(', ')}.`);
+  L.push(`# Validation result: ${sealed.study}`, '');
+  L.push(`Restricted: ${sealed.restriction.label}, source frames ${sealed.restriction.start}–${sealed.restriction.end - 1} of ${sealed.sourceFrames}. ${sealed.cuts.length} cuts, ${sealed.cuts.reduce((n, c) => n + c.frames, 0)} output frames in all.`, '');
+  L.push('## CutRecall', '', '| Cut (kit name) | Frames | Status | Restricted output frames | Render check |', '|---|---|---|---|---|');
+  for (const k of sealed.kitOrder) {
+    const c = sealed.cuts.find((x) => x.id === k.id)!;
+    L.push(`| ${c.label} (${k.kit}) | ${c.frames} | ${c.statusLabel} | ${label(c.engine)} | ${c.verification}${c.framesCompared ? `, ${c.framesCompared} frames compared` : ''} |`);
+  }
+  for (const path of labelsPaths.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const labels = JSON.parse(readFileSync(path, 'utf8')) as Labels;
+    if (labels.study !== sealed.study) die(`${path} holds labels for ${labels.study}, not ${sealed.study}.`);
+    const rows = sealed.kitOrder.map((k) => {
+      const cut = sealed.cuts.find((c) => c.id === k.id)!;
+      const l = labels.cuts.find((x) => x.kit === k.kit) ?? die(`No label for ${k.kit} in ${path}`);
+      const judged = l.uses === 'yes' ? parseRanges(l.ranges, cut.frames) : [];
+      const h = framesOf(judged), e = framesOf(cut.engine);
+      return { ...k, cut, l, judged, onlyJudge: spansOf([...h].filter((f) => !e.has(f))), onlyEngine: spansOf([...e].filter((f) => !h.has(f))), holdAgrees: (h.size > 0) === (e.size > 0), exact: sameSpans(judged, cut.engine) };
+    });
+    L.push('', `## Labels: ${labels.labeller || 'unnamed'}`, '', `Started ${labels.startedAt}, finished ${labels.finishedAt}.${labels.protocol ? ` Protocol: ${labels.protocol}.` : ''} Made without sight of any CutRecall output.`, '');
+    L.push('| Cut (kit name) | Uses restricted? | Output frames | Frames looked at | Time (s) | Hold agrees with CutRecall | Frames agree exactly |', '|---|---|---|---|---|---|---|');
+    for (const r of rows) L.push(`| ${r.cut.label} (${r.kit}) | ${r.l.uses ?? '—'} | ${label(r.judged)} | ${r.l.framesJudged ?? 'all shown'} | ${r.l.seconds} | ${r.holdAgrees ? 'yes' : '**no**'} | ${r.exact ? 'yes' : '**no**'} |`);
+    const missed = rows.filter((r) => count(r.cut.engine) > 0 && !r.judged.length), extra = rows.filter((r) => !count(r.cut.engine) && r.judged.length);
+    L.push('', `Hold decision agrees on ${rows.filter((r) => r.holdAgrees).length} of ${rows.length} cuts; frame ranges agree exactly on ${rows.filter((r) => r.exact).length} of ${rows.length}. Holds this labeller missed: ${missed.length ? missed.map((r) => r.cut.label).join(', ') : 'none'}. Clean cuts this labeller marked: ${extra.length ? extra.map((r) => r.cut.label).join(', ') : 'none'}.`);
+    for (const r of rows.filter((x) => !x.exact)) L.push(`- ${r.cut.label} (${r.kit}): labeller only ${label(r.onlyJudge)}; CutRecall only ${label(r.onlyEngine)}; the build-time decoded-pixel trace says ${label(r.cut.pixels)}.`);
+  }
   L.push('', '## Stale file', '', `Corrected timeline of ${sealed.stale.cut} with the old movie: **${sealed.stale.correctedTimelineWithOldRender.label}**. With the new movie: **${sealed.stale.correctedTimelineWithNewRender.label}**.`);
-  L.push('', '## Cropped copies (perceptual search, tested separately)', '', '| Variant | Truth frames | Found | False positives | Missed |', '|---|---|---|---|---|');
+  L.push('', '## Cropped copies (perceptual search, tested separately)', '', '| Variant | Restricted frames | Found | False positives | Missed |', '|---|---|---|---|---|');
   for (const c of sealed.crops) L.push(`| ${c.variant} | ${c.truthFrames} | ${c.truePositives} | ${c.falsePositives} | ${c.falseNegatives} |`);
   const text = L.join('\n') + '\n';
   if (outPath) writeFileSync(outPath, text);
@@ -294,4 +298,4 @@ function compare(workdir: string, labelsPath: string, outPath?: string): void {
 
 if (mode === 'build' && a1 && a2) build(a1, resolve(a2));
 else if (mode === 'compare' && a1 && a2 && existsSync(join(a1, 'sealed', 'engine.json'))) compare(resolve(a1), a2, a3);
-else die('Usage: node tools/validation-study.mts build <spec.json> <workdir> | compare <workdir> <labels.json> [result.md]');
+else die('Usage: node tools/validation-study.mts build <spec.json> <workdir> | compare <workdir> <labels.json>[,<more.json>] [result.md]');
