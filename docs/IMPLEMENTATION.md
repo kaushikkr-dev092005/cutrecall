@@ -114,7 +114,7 @@ Each item was reproduced by a failing test before the fix.
 | Approvals (F27) | Any saved approval counted, in any name, with any subject. | A new approval is stamped with the signed-in account and must name the exact timeline, picture, render, schedule and findings the server computes. Recorded approvals cannot be edited. `trust.test.ts`. |
 | Saved campaign validation (F29) | Costs, spans, sizes and instants were not checked on save. A negative cost made the solver report a false optimum. | Field-by-field validation with size and work limits; the solver rejects negative or non-finite costs. `trust.test.ts`, `solver-validation.test.ts`. |
 | Locks (F11, F29) | A function killed mid-save left a lock that blocked the campaign, a Jira item, a link or the mappings forever. | Locks record holder and time and expire after 90 seconds; only one contender can take over. `reliability.test.ts`. |
-| Audit trail (F29) | Concurrent events overwrote each other (1 of 25 survived on the fake) and a history longer than 200 events failed verification. | Sequence numbers are allocated atomically and a window of the chain verifies. `reliability.test.ts`, `chain-window.test.ts`. |
+| Audit trail (F29) | Concurrent events overwrote each other and a history longer than 200 events failed verification. | Sequence numbers are allocated atomically and a window of the chain verifies. `reliability.test.ts`, `chain-window.test.ts`. |
 | Jira work creation (F11) | One commit read every project's create metadata, and retries could sleep past the function limit. | One project is read; the commit has a time budget and reports the rest as `retry`. `reliability.test.ts`. |
 | Release clearance field (F10) | The field ID was cached in module state, which Forge can reuse for another site. | The cache is keyed by site. `forge-gate.test.ts › never reuses one site's field ID for another site`. |
 | Forge entry points | Payloads were cast, not validated; internal error text reached the browser and the Jira transition dialog. | Every payload is validated in `backend/input.ts`; internal errors return a reference. `resolvers.test.ts`, and `followups.spec.ts` runs the workbench's real payloads through the same validators. |
@@ -122,7 +122,7 @@ Each item was reproduced by a failing test before the fix.
 | Intake (F13) | "cam07 frames 240-260 are cleared for release" drafted an extension of the restriction with no question. | Release, clearance and negation wording, and instructions with no change, get a blocking question. `intake-meaning.test.ts`. |
 | OTIO export (F18) | A fade to or from black lost its review frames on re-import, on upper tracks without any warning. | Exported as transitions next to the gap. `export-handles.test.ts`. |
 | Evidence (F29) | The report threw whenever the repair plan was infeasible (for example with the vertical short locked). | Reports `null` cost and says no plan covers every hold. `evidence.test.ts`. |
-| Workbench | No error boundary; stale results could land on another project or revision; dialogs did not trap focus; the local preview did not say Disconnected below 1000 px. | 23 browser tests in `audit.spec.ts`. |
+| Workbench | No error boundary; stale results could land on another project or revision; dialogs did not trap focus; the local preview did not say Disconnected below 1000 px. | 20 browser tests in `audit.spec.ts`. |
 
 ## Regression record
 
