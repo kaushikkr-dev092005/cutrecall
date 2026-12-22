@@ -16,6 +16,7 @@ These results come from two builds of the `feature/graph-rovo-handoff` line. Ver
 | Linked work read | Production 2.1.0 | One page, one item, In Progress and Hold. |
 | Rovo recheck, before the fix | Production 2.1.0 | Rovo answered with the new Jira status, the unchanged Hold, 4 and 5 deliveries, 2 and 3 holds, effort 3 and 5, and a simulated replacement. **Its account of what had changed was wrong**: it called an existing link new, presented the saved-plan gap as a change and did not mention the status change. This is not counted as a pass. |
 | Rovo recheck, after the fix | Production 2.2.0 | **Passed for one change.** Linked work was read at 10:29:21 with the item In Progress. The item was moved to Done in Jira, and Rovo was asked at 10:29:42 with the same reference and no new read. It reported the move from In Progress to Done, the delivery still on Hold with 12 restricted frames, no linked item added or removed, and totals still at 5 deliveries, 3 holds and 5 effort units. It gave the source and output frames, the rule and the owner, and described the repairs separately as a simulation that needs human approval. |
+| Sharing link | Atlassian's app page | The generated link opened the CutRecall for Jira page for a signed-in user, and the page said the app was installed on at least one site. **Get app** was not selected and nothing was installed. This does not show that the link can install the app, or that it opens for someone who is signed out or in another organization. |
 | Rovo on the development site | Development 4.5.0 | Jira reported Rovo as disabled, and the app said so. |
 
 The recheck fault was in the data the app sent. It was fixed in `ba01f95` and `34ebc77` and deployed as 2.2.0. The live pass is one case: one status change on one linked item, with both reads complete and on one page. An added or removed link, a changed hold, an unchanged recheck and an incomplete read are covered only by simulated tests in `tests/integration/handoff.test.ts`. Rovo words its own answers, so another reply may differ.
@@ -204,7 +205,7 @@ The adapter tests in `tests/integration/forge-adapters.test.ts` mock `@forge/api
 - Release clearance field discovery (`schema.custom` ending in `release-clearance`) and `POST /rest/api/3/app/field/value` as the app.
 - Rovo action context shape for the user's accountId (`principal.accountId` or `accountId`) and the viewed work item key.
 - Issue panel icon path `resource:workbench;icon.svg`.
-- Judging installation link from a second site.
+- Installing from the sharing link, on any site. The link has only been opened.
 
 ## Phase evaluations against the five criteria
 

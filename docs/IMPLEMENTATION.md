@@ -91,7 +91,7 @@ Run on 22 December 2026 on this branch (macOS, Node 24.24.0, npm 11.21.3), excep
 
 ## Known limitations
 
-- Only commits `09d79c7` and `34ebc77` have run on installed Jira sites, and only for the linked-work read and the Rovo recheck of one status change. The other changes on this branch, a workflow transition, the Release clearance field on a board, created work items and the external install link are unobserved. `forge lint` needs a login.
+- Of the changes on this branch, only the graph and Rovo recheck fixes (`09d79c7`, `34ebc77`) have been checked on installed Jira sites, and only for the linked-work read and the Rovo recheck of one status change. The other changes on this branch, a workflow transition, the Release clearance field on a board, created work items and an install from the sharing link are unobserved. The link has only been opened. `forge lint` needs a login.
 - Atlassian behaviour in the integration tests comes from fakes written by this project. They show how CutRecall reacts to the responses they were given, not what the platform returns.
 - Perceptual search misses a vertical crop shifted 20% off centre. The recorded measurement is kept under test; the miss itself is only re-measured by `npm run eval:fingerprint`. A negative result is a lead for review and never clears a cut.
 - Pixel verification needs a media report made with FFmpeg on the operator's machine. Inside Forge a render is verified by hash binding only.

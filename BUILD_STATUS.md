@@ -14,7 +14,7 @@
 
 - Seen on live sites on 22 December, on `09d79c7`: a linked-work read, a sub-task, and a reopened item whose footage stayed on Hold. Details and limits are in [the evidence](docs/EVIDENCE.md#live-observations-22-december-2026).
 - Rovo first misreported what had changed since the previous check. After the fix (`ba01f95`, `34ebc77`) it reported one Jira status change correctly on production. That is one case; the others are tested against simulated data only.
-- Not seen: Jira work creation, a refused transition, the Release clearance field, larger graphs, refused access, and an install from the sharing link.
+- Not seen: Jira work creation, a refused transition, the Release clearance field, larger graphs, refused access, and an install from the sharing link. The link opened the app page for a signed-in user; nothing was installed from it.
 
 ## Verification
 
