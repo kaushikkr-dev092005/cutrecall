@@ -108,3 +108,8 @@ npx forge lint             # needs forge login
 ## Docs
 
 [Judge walkthrough](docs/JUDGE.md) · [Implementation status](docs/IMPLEMENTATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Privacy policy](PRIVACY.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)
+
+## Contributors
+
+- [Kaushik Kumar](https://github.com/kaushikkr-dev092005) (repository owner)
+- [Praveen Kumar Pranjal](https://github.com/praveenkumarpranjal)
