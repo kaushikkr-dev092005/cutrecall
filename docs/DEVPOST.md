@@ -1,11 +1,11 @@
 # Devpost draft
 
-> Fill every `<placeholder>` only with real, working links. Do not submit claims marked unverified in docs/EVIDENCE.md. All sample media, people and policies are synthetic. No independent editor study has been run, so this text makes no time-saving or impact claim and none may be added. Atlassian features below are implemented and contract-tested with simulated transport. They have not been observed on a live Jira site.
+> Fill every `<placeholder>` only with real, working links. Do not submit claims marked unverified in docs/EVIDENCE.md. All sample media, people and policies are synthetic. No independent editor study has been run, so this text makes no time-saving or impact claim and none may be added. Atlassian features below are contract-tested with simulated transport. Only those listed under "Live observations" in docs/EVIDENCE.md have been seen on a live Jira site.
 
 **Name:** CutRecall
 **Tagline:** Jira says the teaser is done. CutRecall shows the twelve frames that still cannot ship.
 **Category:** Apps for Specialized Industries
-**Bonus categories:** Best apps with Teamwork Graph integration (claim only after a live before/after capture). Best Agents (claim only if the Rovo agent runs on the site).
+**Bonus categories:** Best Teamwork Graph Integration (the live before and after was seen on 22 December; claim it once the capture is recorded). Best Rovo Agent (claim only after the recheck fix is deployed and a correct reply is recorded).
 **Installation link:** `<installation link from the developer console>`
 **Video:** `<public YouTube link, under 5 minutes>`
 **Repository:** `<repository link>`
@@ -21,10 +21,10 @@ Post-production teams cut one shoot into many versions: a launch film, social cu
 - Computes the minimum-cost repair (proven optimal by branch-and-bound on normal campaigns), contrasts it with delaying release, and previews it on a sandbox copy without changing anything.
 - **Generational Recall:** follows a frame through renders that were re-imported into other edits, using provenance manifests with a parent hash chain. Missing or broken lineage forces review instead of a clean result.
 - Rejects a stale export: a corrected timeline paired with the old file is refused, and decoded frames show the restricted pixels are still there.
-- Is built to use Jira as the operational home. These parts are implemented and contract-tested against simulated Forge, Jira and Teamwork Graph responses, and have not run on a live site (see docs/EVIDENCE.md, "Unverified"):
-  - A Teamwork Graph read of the work items linked to the campaign. In the tests a new link changes the analysis, the named editor and the plan.
+- Uses Jira as the operational home. The first part has run on live Jira sites with synthetic items. The others are contract-tested against simulated responses unless noted (see docs/EVIDENCE.md):
+  - A Teamwork Graph read of the work items linked to the campaign. Live, a linked teaser joined the analysis, and reopening it in Jira cleared the completion warning while its frames stayed on hold.
   - Creation of confirmed recall, repair, export and review work, once, even across retries. The tests simulate double clicks, concurrent commits and a timeout after a successful create.
-  - A Rovo coordinator that rechecks linked deliveries from a reference and explains the frames the original repair missed. A separate action drafts restrictions for producer review.
+  - A Rovo coordinator that rechecks linked deliveries from a reference and explains the frames the original repair missed. It has answered on a live site; a fix to how it reports changes is tested but not yet deployed. A separate action drafts restrictions for producer review.
   - An optional validator that refuses a configured Jira transition while a mapped delivery still needs work.
 
 ## How we built it
@@ -45,8 +45,8 @@ Forge (Custom UI, resolvers, KVS, Rovo agent and actions), React, a pure TypeScr
 
 ## What's next
 
-Run the independent editor study with permission-cleared footage; until then the results above show the mechanism on synthetic data and say nothing about time saved or real-world accuracy. Confluence policy pages as rule evidence. Improve matching for off-center crops. Evaluate controls at the actual point of publishing.
+Run the independent editor study with permission-cleared footage; until then the results above show the mechanism on synthetic data and say nothing about time saved or real-world accuracy. Turn on and verify Confluence policy pages as rule evidence. Improve matching for off-center crops. Evaluate controls at the actual point of publishing.
 
 ## Honest limits
 
-No live Atlassian verification yet: deployment, a populated Graph read, Rovo replies, a refused workflow transition, the Release clearance field and the external install link are not observed. The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.
+Live verification is partial. Deployment, one page of linked work and one Rovo recheck were observed with synthetic items. Jira work creation, a refused workflow transition, the Release clearance field, larger graphs, refused access and the external install link are not. The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.

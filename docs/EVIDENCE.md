@@ -1,6 +1,27 @@
 # Evidence
 
-The [current build status](../BUILD_STATUS.md) records the combined branch tests and the latest local re-run. [IMPLEMENTATION.md](IMPLEMENTATION.md) is the authoritative per-feature status. The tables below preserve the earlier release branch measurements (15 to 18 December) and development install history, so their counts are historical and lower than the current ones. The installation predates the new Rovo action and graph status permission. Everything is synthetic data, and no editor study has been run.
+The [current build status](../BUILD_STATUS.md) records the combined branch tests and the latest local re-run. [IMPLEMENTATION.md](IMPLEMENTATION.md) is the authoritative per-feature status. The tables below preserve the earlier release branch measurements (15 to 18 December) and development install history, so their counts are historical and lower than the current ones. The December 16 and 18 installations below predate the Rovo recheck and the graph status permission. Everything is synthetic data, and no editor study has been run.
+
+## Live observations, 22 December 2026
+
+These results come from commit `09d79c7`: the `feature/graph-rovo-handoff` build plus the graph fix. **The rest of this branch has not run on a site.** Deployments, versions and logs were read with the Forge CLI. Screen results were reported by the tester from the app, Jira and Rovo, using synthetic items. No recording is kept in this repository. Times are UTC.
+
+| What | Where | Result |
+|---|---|---|
+| Deployment | Forge CLI | Production 2.0.0 at 08:28 and 2.1.0 at 09:56, installed on one Forge demo site. Development 4.5.0 at 09:42, installed on one test site. |
+| Graph read with a `kinds` filter | Development 4.1.0 and 4.3.0 logs | Refused with `OperationNotSupported` in all five filtered forms tried. The same request without the filter was answered. The app now omits it and uses Jira to tell links and children from parents and blockers. |
+| Linked work read | Development 4.5.0 | One page. The related item appeared with its Jira status, matching Jira, and no partial warning. A sub-task appeared as unmapped. |
+| Item blocked by the campaign item | Development 4.5.0 | Not shown, as intended. The test does not tell whether the app left it out or the graph had not indexed it. |
+| Reopening a completed item | Development 4.5.0 | Done to To Do in Jira. After a new read the completion warning cleared and the footage stayed on Hold. |
+| Linked work read | Production 2.1.0 | One page, one item, In Progress and Hold. |
+| Rovo recheck from an earlier reference | Production 2.1.0 | Rovo answered with the new Jira status, the unchanged Hold, 4 and 5 deliveries, 2 and 3 holds, effort 3 and 5, and a simulated replacement. **Its account of what had changed was wrong**: it called an existing link new, presented the saved-plan gap as a change and did not mention the status change. This is not counted as a pass. |
+| Rovo on the development site | Development 4.5.0 | Jira reported Rovo as disabled, and the app said so. |
+
+The recheck fault was in the data the app sent. This branch fixes it in `ba01f95` and `34ebc77`, with simulated tests in `tests/integration/handoff.test.ts`. **The fix is not deployed and no Rovo reply has been seen with it.**
+
+Not observed on a site: more than one page of linked work, refused or withdrawn access, children of an epic, applying a graph preview, creating Jira work, the release gate on a transition, the Release clearance field, the issue panel, and installing from the sharing link.
+
+Simulated only, on the same day: 21 paging and access cases ran the graph reader against an executable copy of the schema the live site publishes, with invented data. They cover 0 to 101 linked items, repeated and stuck pages, and refusals from the graph and from Jira.
 
 ## Linked work comparison
 
@@ -164,7 +185,7 @@ Run on 2026-12-16 from this machine (Forge CLI 16.1.0, Node 26.14.0, which the C
 
 On 2026-12-18 the branch `feature/release-gate-and-recall` was deployed to development (app version 3.0.0, a major version because of the new `write:app-data:jira` scope) and the installation was upgraded: `forge install list` shows version 3, Up-to-date. `forge logs` showed no invocations yet.
 
-Not yet run on the site: Platform check (KVS, Jira `/myself`, Teamwork Graph echo), the Teamwork Graph link change, Jira work creation, the Rovo agent, the release gate on a real transition and the Release clearance field.
+For later runs, and for what is still unobserved, see [Live observations](#live-observations-22-december-2026).
 
 ## Failed
 
@@ -172,12 +193,12 @@ None of the checks above currently fail.
 
 ## Unverified (implemented, contract-tested only)
 
-The adapter tests in `tests/integration/forge-adapters.test.ts` mock `@forge/api` and `@forge/kvs`. They check request paths, bodies, JQL escaping, GraphQL variables, response parsing and error mapping, not live acceptance.
+The adapter tests in `tests/integration/forge-adapters.test.ts` mock `@forge/api` and `@forge/kvs`. They check request paths, bodies, JQL escaping, GraphQL variables, response parsing and error mapping, not live acceptance. The graph field selection and the Rovo recheck have since been answered on a live site, as listed above.
 
 - Jira REST calls in `backend/forge.ts` (project search, create metadata, create, link, JQL search via `/rest/api/3/search/jql`).
-- Teamwork Graph curated query `jiraWorkItemHierarchy` field selection (`id key status { name statusCategory { key } }`) on a live site.
+- Teamwork Graph paging beyond one page, and refused access, on a live site.
 - `kvs.set` with `keyPolicy: 'FAIL_IF_EXISTS'` error shape on conflict.
-- Rovo agent and actions.
+- The other five Rovo actions, and the recheck summary after the fix.
 - `jira:workflowValidator` lambda arguments (`issue.key`) and the refusal message display on a real transition, in a team-managed space.
 - Release clearance field discovery (`schema.custom` ending in `release-clearance`) and `POST /rest/api/3/app/field/value` as the app.
 - Rovo action context shape for the user's accountId (`principal.accountId` or `accountId`) and the viewed work item key.

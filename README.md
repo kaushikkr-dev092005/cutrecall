@@ -9,7 +9,7 @@ CutRecall is an Atlassian Forge app for Jira that answers four questions when a 
 
 Category: **Apps for Specialized Industries** (film, sports broadcasting, post-production). Codegeist 2026.
 
-> **Can a Done ticket still have a hold?** [Try the Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). In the racing sample the original fix misses all 12 embargoed frames in the newly linked teaser. The comparison shows the old and revised plans side by side. This build has local and simulated integration coverage only. [Live verification is pending](BUILD_STATUS.md), and [the status table](docs/IMPLEMENTATION.md) says which items are verified and which are not. All sample data is synthetic and no editor study has been run, so there is no claim about time saved.
+> **Can a Done ticket still have a hold?** [Try the Jira and Rovo walkthrough](docs/LIVE_HANDOFF.md). In the racing sample the original fix misses all 12 embargoed frames in the newly linked teaser. The comparison shows the old and revised plans side by side. A linked-work read and a Rovo recheck ran on live Jira sites on 22 December 2026 with synthetic items. [What was and was not observed](docs/EVIDENCE.md#live-observations-22-december-2026) is listed by build, and [the status table](docs/IMPLEMENTATION.md) says which items are verified and which are not. All sample data is synthetic and no editor study has been run, so there is no claim about time saved.
 
 ## Quick start (local preview, no Atlassian account)
 
@@ -100,11 +100,11 @@ npx forge lint             # needs forge login
 
 - Pixel-level verification needs a locally generated media report (FFmpeg on the operator's machine). Inside Forge, a render is verified by hash binding to its manifest, labeled as such.
 - Perceptual search found the tested centered crops but missed a vertical cut shifted 20% off center. Treat matches as leads and require evidence for clearance.
-- The live Jira, Teamwork Graph and Rovo paths are implemented against current documentation and contract-tested with fakes, but have not run on a real site yet.
+- Live coverage is narrow. One page of linked work, a status change and one Rovo recheck have been seen on real sites. Work creation, the release gate, the Release clearance field, larger graphs and refused access are contract-tested with fakes only. See [the live observations](docs/EVIDENCE.md#live-observations-22-december-2026).
 - The samples are synthetic and no independent editor has labeled a production edit. Nothing here measures time saved or accuracy on real footage.
-- Confluence policy evidence is not implemented. Policies are structured records with a source reference.
+- Confluence policy evidence is built but switched off: the manifest does not request the Confluence scope, and it has not run on a site. See [the setup note](docs/CONFLUENCE_POLICY.md).
 - The optional Jira validator blocks configured transitions for mapped deliveries. CutRecall never publishes, deletes, mutes or takes down content.
 
 ## Docs
 
-[Judge walkthrough](docs/JUDGE.md) · [Implementation status](docs/IMPLEMENTATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)
+[Judge walkthrough](docs/JUDGE.md) · [Implementation status](docs/IMPLEMENTATION.md) · [Architecture](docs/ARCHITECTURE.md) · [Evidence](docs/EVIDENCE.md) · [Demo script](docs/DEMO.md) · [Devpost draft](docs/DEVPOST.md) · [Privacy policy](PRIVACY.md) · [Master build prompt rev 2](docs/MASTER_BUILD_PROMPT.md)

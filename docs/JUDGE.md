@@ -2,7 +2,7 @@
 
 ## Start locally
 
-Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build, and none of them has been observed on a live site yet.
+Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build, and only the linked-work read and one Rovo recheck have [been observed on a live site](EVIDENCE.md#live-observations-22-december-2026).
 
 All media, people and policies in the samples are synthetic. The results below show the mechanism on small labeled projects. No independent editor study has been run, so this walkthrough makes no claim about time saved or accuracy on real productions.
 
@@ -72,4 +72,4 @@ Reload the race-car sample first.
 | Teamwork Graph returns nothing | Check both graph grants and visibility of the linked items. Empty means "empty or not permitted". |
 | "Campaign changed" on save or create | Someone saved a newer revision. Reload, review, retry. |
 | Create work refuses an issue type | The type requires fields CutRecall does not fill. Choose a plain Task type. |
-| Rovo agent missing | Rovo must be enabled on the site. The analysis does not depend on it. |
+| Rovo agent missing, or "Rovo is disabled on this site" | Rovo must be enabled on the site. Atlassian does not enable it for an organization registered with a generic email domain such as gmail.com ([Atlassian's note](https://support.atlassian.com/rovo/docs/rovo-usage-limits/)). The analysis does not depend on it. |
