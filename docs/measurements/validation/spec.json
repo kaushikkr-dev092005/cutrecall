@@ -1,0 +1,141 @@
+{
+  "id": "tangent-last-tenth",
+  "label": "The Tangent Theory \u00b7 Senna vs Verstappen (first 44 s)",
+  "owner": "The Tangent Theory (YouTube channel @the_tangent_theory09)",
+  "permission": "The channel owner's own computer-generated reconstruction, published at https://www.youtube.com/watch?v=EbGjiGv8AQU and used on the owner's instruction on 22 December 2026. Ownership is as stated by the owner; an automated ownership check could not run because the YouTube API quota was exhausted.",
+  "source": {
+    "file": "first 44 s of https://www.youtube.com/watch?v=EbGjiGv8AQU, scaled to 640x360 and stored losslessly (not in this repository)",
+    "id": "last_tenth_master",
+    "label": "Senna vs Verstappen master, first 44 s"
+  },
+  "rate": [
+    30,
+    1
+  ],
+  "zone": "Asia/Kolkata",
+  "restriction": {
+    "id": "livery-hold-1",
+    "label": "Sponsor livery shot on hold",
+    "start": 342,
+    "end": 510,
+    "reason": "The pit-straight pass and side close-up of the 1989 car show sponsor branding that is awaiting clearance.",
+    "authority": "Channel owner",
+    "before": "2026-12-24T18:00:00+05:30"
+  },
+  "cuts": [
+    {
+      "id": "teaser",
+      "label": "Teaser",
+      "publishAt": "2026-12-23T17:00:00+05:30",
+      "segments": [
+        {
+          "from": "source",
+          "start": 20,
+          "end": 102
+        },
+        {
+          "from": "source",
+          "start": 342,
+          "end": 510
+        },
+        {
+          "from": "source",
+          "start": 510,
+          "end": 672
+        }
+      ]
+    },
+    {
+      "id": "story",
+      "label": "Story cut (made from the teaser render)",
+      "publishAt": "2026-12-23T18:00:00+05:30",
+      "segments": [
+        {
+          "from": "teaser",
+          "start": 200,
+          "end": 330
+        },
+        {
+          "from": "source",
+          "start": 972,
+          "end": 1110
+        }
+      ]
+    },
+    {
+      "id": "promo",
+      "label": "Promo",
+      "publishAt": "2026-12-23T19:00:00+05:30",
+      "segments": [
+        {
+          "from": "source",
+          "start": 500,
+          "end": 672
+        },
+        {
+          "from": "source",
+          "start": 822,
+          "end": 972
+        }
+      ]
+    },
+    {
+      "id": "lasttenth",
+      "label": "The Last Tenth cut",
+      "publishAt": "2026-12-23T20:00:00+05:30",
+      "segments": [
+        {
+          "from": "source",
+          "start": 204,
+          "end": 342
+        },
+        {
+          "from": "source",
+          "start": 510,
+          "end": 672
+        },
+        {
+          "from": "source",
+          "start": 1197,
+          "end": 1320
+        }
+      ]
+    },
+    {
+      "id": "gears",
+      "label": "Gearbox explainer",
+      "publishAt": "2026-12-23T21:00:00+05:30",
+      "segments": [
+        {
+          "from": "source",
+          "start": 672,
+          "end": 972
+        }
+      ]
+    }
+  ],
+  "stale": {
+    "cut": "teaser",
+    "segment": 1,
+    "start": 1110,
+    "end": 1278
+  },
+  "crops": {
+    "cut": "teaser",
+    "variants": [
+      {
+        "name": "centre 80% crop, lossy",
+        "filter": "crop=iw*0.8:ih*0.8,scale=640:360"
+      },
+      {
+        "name": "9:16 vertical crop, centred, lossy",
+        "filter": "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=202:360"
+      },
+      {
+        "name": "9:16 vertical crop, 20% off centre, lossy",
+        "filter": "crop=ih*9/16:ih:iw*0.2:0,scale=202:360"
+      }
+    ]
+  },
+  "seed": 20261222
+}

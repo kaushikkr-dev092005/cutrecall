@@ -2,7 +2,9 @@
 
 ## Start locally
 
-Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build.
+Run `npm ci` once, then `npm run demo`. Open [CutRecall](http://localhost:4173). The local walkthrough needs no login and makes no Jira writes. Allow about five minutes. The optional live Atlassian checks in section 4 require a separately installed build, and only the linked-work read and one Rovo recheck have [been observed on a live site](EVIDENCE.md#live-observations-22-december-2026).
+
+All media, people and policies in the samples are synthetic. The results below show the mechanism on small labeled projects. No independent editor study has been run, so this walkthrough makes no claim about time saved or accuracy on real productions.
 
 To restart from an existing project, use **Reload sample**. Switching projects restores the last saved revision. If you have unsaved changes, confirm whether to discard them.
 
@@ -28,21 +30,13 @@ Open **Repair plan**. At 240–252 the minimum edit cost is **4, proven optimal*
 4. **Evidence** shows the same story and marks the report incomplete while other holds remain. The exported JSON and Markdown distinguish unsaved simulations from saved revisions.
 5. Repeat with `short-v2.otio` and `short-v2.mp4`, then `bumper-v2.otio` and `bumper-v2.mp4`. Approve each verified replacement. Expect **4 ready** and **0 on hold**. Use **Save changes…** and **Confirm save**. Reload the page to verify that all four decisions persist. The offline report still lists disconnected integrations.
 
-## 4. Atlassian changes the decision
+## 4. Can a completed Jira task still be blocked?
 
-For the local demo, open **Jira & Teamwork Graph**, enter `LIV-5` under **Map a work item to a delivery**, choose the teaser and click **Link manually**. Start with the original sample for this step. The teaser joins the board and the cost rises from 3 to 5. This demonstrates local analysis only.
+Follow the [live Jira and Rovo test](LIVE_HANDOFF.md) for admin setup, a new link, a second read after a status change, the review step and a release attempt.
 
-On a Jira site with this build installed:
+For the offline version, start with the original four deliveries. Open **Jira & Teamwork Graph**, enter `LIV-5` under **Map a work item to a delivery**, choose the teaser and click **Link manually (fallback)**. The manual simulation replays the old plan. It misses teaser output 40–51 and the proposed effort rises from 3 to 5. The local preview has no connection to Jira or Rovo.
 
-0. Click **Reload sample** to return to the opening state (240–251).
-1. Create a test project with three work items: a campaign item (for example LIV-1), a teaser item (LIV-5), and an unrelated control item (LIV-9).
-2. In **Jira & Teamwork Graph**, run **Run live check**. Each line says verified or failed, with the reason.
-3. Map LIV-5 to **Teaser (not yet in campaign)** and save the mapping.
-4. In Jira, link LIV-5 to LIV-1 ("relates to"). Back in CutRecall, enter LIV-1 and click **Read linked work**. This runs the Teamwork Graph curated query `jiraWorkItemHierarchy` as you. The teaser joins the analysis as a Hold at output 40–51, its editor Ravi Iyer becomes the next owner, and the minimum repair cost rises from 3 to 5.
-5. Remove the link in Jira and read again. The teaser stays, marked **Review required: link removed; reconcile**. It is never cleared silently.
-6. **Create Jira work**: choose your test project and issue type, run **Server dry run**, review the proposed tasks and confirm. Click again to see every item reported as **skipped**: no duplicates. Open a created work item and its **CutRecall** issue panel.
-
-In the local preview, step 4 has a labeled manual fallback (**Link manually**). It is not a Teamwork Graph result.
+On the installed build, use **Create Jira work** separately if desired. Choose a test project and issue type. Run **Server dry run** and review the proposed work before confirming. Retrying the same confirmed work should skip duplicates. Open the CutRecall issue panel on a created work item.
 
 ## 5. Generational Recall
 
@@ -60,11 +54,22 @@ In **Judge challenge**:
 
 **Return to saved** discards every simulation. Nothing in the challenge tab writes to Jira.
 
+## 7. Enforce it in Jira, and recall from what legal actually sends
+
+Reload the race-car sample first.
+
+- **Safety margin.** Before touching anything, the Sponsor bumper card reads **0 frames of margin (next: source 252)**. That is why +1 frame holds it.
+- **Recall from a still.** Click **Recall from a still…** and paste any screenshot (Ctrl+V) or click **Screenshot from legal**. It is hashed in the browser and matched to Camera 07 frames 240–249; **Grab from a vertical short** matches through a 9:16 crop region. **Trace this restriction** shows every affected delivery and descendant. A match is a lead to confirm, not proof.
+- **Embargo intake.** In **Release gate & intake**, type `hold Cam 07 frames 240-252 until 6 pm IST` and click **Draft restriction**. The review lists the assumptions (inclusive end, no date given) and what changes (the bumper becomes a Hold at output 24). Confirm, then **Save changes…**. On a Jira site, put the same sentence in a work item comment and ask the Rovo agent to "draft a restriction from the latest comment on KAN-4"; the draft waits in the same list.
+- **Already published.** Set **As of** to 20 Dec 17:50 (Asia/Kolkata). The launch film and vertical short are live inside the embargo: **Published: takedown required**. Clear it with **Planning mode**.
+- **Corrected timeline.** After +1 frame, **Repair plan → Corrected timelines → Sponsor bumper (.otio)** downloads the repaired cut as OpenTimelineIO.
+- **Release gate.** Use the [test workflow](LIVE_HANDOFF.md) and the transition into Published. Check the field with JQL `"Release clearance" = Hold`.
+
 ## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
-| Teamwork Graph returns nothing | Missing `read:graph:issue:jira` grant or no permission on the linked items. Empty means "empty or not permitted". |
+| Teamwork Graph returns nothing | Check both graph grants and visibility of the linked items. Empty means "empty or not permitted". |
 | "Campaign changed" on save or create | Someone saved a newer revision. Reload, review, retry. |
 | Create work refuses an issue type | The type requires fields CutRecall does not fill. Choose a plain Task type. |
-| Rovo agent missing | Rovo must be enabled on the site. The analysis does not depend on it. |
+| Rovo agent missing, or "Rovo is disabled on this site" | Rovo must be enabled on the site. Atlassian does not enable it for an organization registered with a generic email domain such as gmail.com ([Atlassian's note](https://support.atlassian.com/rovo/docs/rovo-usage-limits/)). The analysis does not depend on it. |

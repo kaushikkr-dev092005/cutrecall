@@ -1,3 +1,4 @@
+import { campaignDigest, linkDelivery, loadSample } from '../packages/engine/src/index.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -166,4 +167,46 @@ test('publication clock keeps already-public restrictions separate from ready de
   await expect(page.getByTestId('ship-count')).toContainText('3 published');
   await page.getByRole('button', { name: 'Return to planning' }).click();
   await expect(page.getByTestId('ship-count')).toContainText('2 on hold');
+});
+
+test('teaser replacement leaves launch and short on hold after save', async ({ page }) => {
+  await openRacing(page);
+  await page.getByTestId('tab-atlassian').click();
+  await page.getByLabel('Work item key', { exact: true }).fill('LIV-5');
+  await page.getByTestId('manual-link').click();
+  await page.getByTestId('card-teaser').click();
+  await page.getByTestId('tab-verify').click();
+  await page.getByTestId('timeline-pick').selectOption('teaser-v2.otio');
+  await expect(page.getByTestId('verification-label')).toContainText('Stale export');
+  await page.getByTestId('approve').click();
+  await expect(page.getByRole('alert')).toContainText('Cannot approve');
+  await page.getByTestId('render-pick').selectOption('teaser-v2.mp4');
+  await expect(page.getByTestId('verification-label')).toContainText('Exact decoded match');
+  await expect(page.getByTestId('card-teaser')).toHaveAttribute('data-status', 'awaiting-approval');
+  await page.getByTestId('approve').click();
+  await save(page);
+  await page.reload();
+  await expect(page.getByTestId('card-teaser')).toHaveAttribute('data-status', /ready-under-checked-rules|no-matching-restriction/);
+  for (const id of ['launch', 'short']) await expect(page.getByTestId('card-' + id)).toHaveAttribute('data-status', 'hold');
+});
+
+test('an older sample can add the new render evidence without resetting saved links', async ({ page }) => {
+  const bundle = JSON.parse(await readFile('static/workbench/public/samples/racing.json', 'utf8'));
+  const { campaign } = loadSample(bundle);
+  const old = linkDelivery({
+    ...campaign,
+    edits: campaign.edits.filter(e => !(e.id === 'teaser' && e.revision === 2)),
+    manifests: campaign.manifests.filter(m => m.fileName !== 'teaser-v2.mp4'),
+    mediaReports: campaign.mediaReports.filter(m => m.fileName !== 'teaser-v2.mp4'),
+  }, 'teaser', 'LIV-5', 'manual');
+  await page.addInitScript(saved => localStorage.setItem('cutrecall.local.v1', JSON.stringify(saved)),
+    { campaign: old, revision: 8, digest: campaignDigest(old) });
+  await page.goto('/');
+  await page.getByTestId('card-teaser').click();
+  await page.getByTestId('tab-verify').click();
+  await page.getByTestId('timeline-pick').selectOption('teaser-v2.otio');
+  await page.getByTestId('render-pick').selectOption('teaser-v2.mp4');
+  await expect(page.getByTestId('verification-label')).toContainText('Exact decoded match');
+  await page.getByTestId('tab-release').click();
+  await expect(page.getByTestId('gate-teaser')).toContainText('LIV-5');
 });

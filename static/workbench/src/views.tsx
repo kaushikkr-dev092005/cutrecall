@@ -1,5 +1,5 @@
 import { CircleCheck, CirclePause, CircleHelp, Clock3, StepBack, StepForward, ScanLine, Crosshair } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import {
   describeInstant,
   inclusiveLabel,
@@ -30,12 +30,23 @@ export function StatusLabel({ d }: { d: DeliveryAnalysis }) {
   );
 }
 
+/** A link to a Jira work item, or nothing. The site URL must be https and the key must look like an issue key. */
+export function issueUrl(siteUrl: string | undefined, key: string): string | undefined {
+  if (!siteUrl || !/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return undefined;
+  try {
+    const site = new URL(siteUrl);
+    return site.protocol === 'https:' ? `${site.origin}/browse/${key}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function when(iso: string, zone: string) {
   const d = describeInstant(parseInstant(iso), zone);
   return { local: d.local.slice(11), date: d.local.slice(0, 10), utc: d.utc.slice(11, 16) + ' UTC' };
 }
 
-export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
+export function DecisionBoard({ a, selected, onSelect, preview, extra }: { extra?: (d: DeliveryAnalysis) => ReactNode; a: CampaignAnalysis; selected?: string; onSelect: (id: string) => void; preview?: boolean }) {
   const rows = [...a.deliveries].sort((x, y) => parseInstant(x.delivery.publishAt) - parseInstant(y.delivery.publishAt));
   const ship = a.canShip.length;
   const waiting = a.counts['replacement-awaiting-verification'] + a.counts['awaiting-approval'];
@@ -49,7 +60,7 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
           <span className="stat ok">{ship} ready</span>
           {a.counts['review-required'] > 0 && <span className="stat review">{a.counts['review-required']} to review</span>}
           {waiting > 0 && <span className="stat wait">{waiting} awaiting evidence</span>}
-          {a.counts['takedown-required'] > 0 && <span className="stat hold">{a.counts['takedown-required']} need takedown</span>}
+          {a.counts['takedown-required'] > 0 && <span className="stat hold">{a.counts['takedown-required']} live, takedown required</span>}
           {a.counts.published > 0 && <span className="stat ok">{a.counts.published} published</span>}
         </div>
       </div>
@@ -60,6 +71,7 @@ export function DecisionBoard({ a, selected, onSelect, preview }: { a: CampaignA
             <span className="row"><strong>{d.delivery.label}</strong><span className="time" title={w.date + ' ' + w.local + ' · ' + w.utc}><Clock3 />{w.local.slice(0, 5)}</span></span>
             <StatusLabel d={d} />
             <span className="small muted">{tone(d.status) === 'ok' && !d.published ? d.outsidePolicy.length ? 'Outside the active window' : 'No restricted output frames' : d.headline}</span>
+            {extra?.(d)}
           </button>;
         })}
       </div>
@@ -221,7 +233,7 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
         <span className="grow" />
         {d.affectedSpans[0] && <button className="btn subtle" onClick={() => setFrame(d.affectedSpans[0]!.start)}><Crosshair />First affected</button>}
       </div>
-      <p className="small muted">JPEG previews · Verification uses original file hashes.</p>
+      <p className="small muted">{a.index.campaign.synthetic ? 'Sample calibration footage · ' : ''}JPEG previews · Verification uses original file hashes.</p>
       <h3>Frame path</h3>
       <div className="path" data-testid="path">
         {(trace?.path ?? []).length ? (
@@ -240,7 +252,7 @@ export function Inspector({ a, bundle, deliveryId, frame, setFrame, siteUrl }: {
             <span className="node">{d.delivery.label} · {w.local.slice(0, 5)} ({w.utc})</span>
             <span aria-hidden>→</span>
             {d.delivery.jira ? (
-              <a className="node atl" href={siteUrl ? `${siteUrl}/browse/${d.delivery.jira.key}` : undefined} target="_top">Jira {d.delivery.jira.key}</a>
+              <a className="node atl" href={issueUrl(siteUrl, d.delivery.jira.key)} target="_top" rel="noopener">Jira {d.delivery.jira.key}{d.delivery.jira.source === 'manual' ? ' · manual link' : ''}</a>
             ) : (
               <span className="node atl" style={{ borderStyle: 'dashed' }}>No Jira work linked</span>
             )}

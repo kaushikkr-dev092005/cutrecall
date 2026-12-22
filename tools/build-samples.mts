@@ -39,7 +39,7 @@ function buildRacing() {
       renders.push({ file: basename(rec.render), sha256: rec.renderSha256, frames: rec.frames, timeline: basename(rec.timeline), preview: `racing/${basename(rec.render).replace('.mp4', '.jpg')}`, renderedBy: 'kit fixture pairing (synthetic)' });
     }
   const reports = [
-    ...meta.media.map((m: any) => mediaReport(safeResolve(fx, m.path), createdAt)),
+    ...meta.media.map((m: any) => mediaReport(safeResolve(fx, m.path), createdAt, { regions: true })),
     ...meta.deliveries.flatMap((d: any) => ['v1', 'v2'].filter((v) => d[v]).map((v) => mediaReport(safeResolve(fx, d[v].render), createdAt))),
   ];
   const people = {
@@ -58,13 +58,15 @@ function buildRacing() {
   const p = meta.policy;
   // Teaser: authored independently (tools/make_teaser.py). Catalogued, joins only via a Jira link.
   const teaserDir = join(root, 'fixtures', 'racing-extra');
-  if (existsSync(join(teaserDir, 'teaser-v1.otio'))) {
-    const tp = join(teaserDir, 'teaser-v1.otio');
-    timelines.push({ file: 'teaser-v1.otio', sha256: sha256File(tp), editId: 'teaser', revision: 1, label: 'Teaser v1', text: readFileSync(tp, 'utf8') });
-    const rp = join(teaserDir, 'teaser-v1.mp4');
-    sprite(rp, join(mediaOut, 'teaser-v1.jpg'), 84);
-    renders.push({ file: 'teaser-v1.mp4', sha256: sha256File(rp), frames: 84, timeline: 'teaser-v1.otio', preview: 'racing/teaser-v1.jpg', renderedBy: 'tools/make_teaser.py (synthetic)' });
-    reports.push(mediaReport(rp, createdAt));
+  for (const revision of [1, 2]) {
+    const stem = `teaser-v${revision}`;
+    const tp = join(teaserDir, stem + '.otio');
+    const rp = join(teaserDir, stem + '.mp4');
+    const report = mediaReport(rp, createdAt);
+    timelines.push({ file: basename(tp), sha256: sha256File(tp), editId: 'teaser', revision, label: `Teaser v${revision}`, text: readFileSync(tp, 'utf8') });
+    sprite(rp, join(mediaOut, stem + '.jpg'), report.frames);
+    renders.push({ file: basename(rp), sha256: report.sha256, frames: report.frames, timeline: basename(tp), preview: `racing/${stem}.jpg`, renderedBy: 'tools/make_teaser.py (synthetic)' });
+    reports.push(report);
   }
   const bundle = {
     schema: 'cutrecall.sample/1',
@@ -87,9 +89,7 @@ function buildRacing() {
       ...extra[d.id],
     })),
     renders,
-    pendingDeliveries: existsSync(join(teaserDir, 'teaser-v1.otio'))
-      ? [{ id: 'teaser', label: 'Teaser', timeline: 'teaser-v1.otio', publishAt: '2026-12-20T17:40:00+05:30', owner: people.producer, editor: { name: 'Ravi Iyer', role: 'Editor, teaser' }, render: 'teaser-v1.mp4', region: 'IN', outlet: 'x' }]
-      : [],
+    pendingDeliveries: [{ id: 'teaser', label: 'Teaser', timeline: 'teaser-v1.otio', publishAt: '2026-12-20T17:40:00+05:30', owner: people.producer, editor: { name: 'Ravi Iyer', role: 'Editor, teaser' }, render: 'teaser-v1.mp4', region: 'IN', outlet: 'x' }],
     restrictions: [
       {
         id: p.id,
@@ -140,7 +140,7 @@ function buildDocumentary() {
     sprite(pth, join(mediaOut, basename(r.path).replace('.mp4', '.jpg')), r.frames);
     return { file: basename(r.path), sha256: sha256File(pth), frames: r.frames, timeline: basename(r.timeline), parents: r.parents ?? [], preview: `documentary/${basename(r.path).replace('.mp4', '.jpg')}`, renderedBy: r.renderedBy };
   });
-  const reports = [...proj.assets.map((a: any) => mediaReport(safeResolve(dir, a.path), createdAt)), ...proj.renders.map((r: any) => mediaReport(safeResolve(dir, r.path), createdAt))];
+  const reports = [...proj.assets.map((a: any) => mediaReport(safeResolve(dir, a.path), createdAt, { regions: true })), ...proj.renders.map((r: any) => mediaReport(safeResolve(dir, r.path), createdAt))];
   const bundle = { ...proj.bundle, schema: 'cutrecall.sample/1', createdAt, assets, timelines, renders, mediaReports: reports };
   writeFileSync(join(outDir, 'documentary.json'), JSON.stringify(bundle));
   console.log(`documentary.json: ${timelines.length} timelines, ${renders.length} renders, ${reports.length} media reports`);

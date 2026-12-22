@@ -87,6 +87,8 @@ export function decideWrite(entry: LedgerEntry | undefined, remoteMatches: reado
   if (entry?.state === 'created' && entry.remoteKey) return { kind: 'skip', remoteKey: entry.remoteKey, why: 'already created by an earlier attempt' };
   if (remoteMatches.length === 1) return { kind: 'adopt', remoteKey: remoteMatches[0]!, why: 'found the work item an interrupted attempt created' };
   if (remoteMatches.length > 1) return { kind: 'manual', why: 'more than one work item carries this token', candidates: remoteMatches };
+  // A search miss may be indexing lag or lost permissions. Only retry a known rejection.
+  if (entry?.state === 'pending') return { kind: 'manual', candidates: [], why: 'Creation is unconfirmed. Wait for indexing or reconcile the token in Jira before retrying' };
   return { kind: 'create' };
 }
 
@@ -95,6 +97,7 @@ export interface GraphItem {
   readonly key: string;
   readonly summary?: string;
   readonly status?: string;
+  readonly statusCategory?: string;
 }
 
 export interface GraphDelta {
@@ -141,12 +144,25 @@ export function chainEvent(prev: AuditEvent | undefined, e: Omit<AuditEvent, 'se
   return { ...body, hash: sha256Text(canonicalJson(body)) };
 }
 
+/**
+ * Verify a hash chain, or a window of one. The backend returns only the most recent events, so a
+ * window whose first event has seq > 1 is anchored on that event's own `prev`; its hash and every
+ * later link are still checked. A chain that claims to start at seq 1 must start from the zero hash.
+ * A window proves internal consistency only: it cannot show that events before it are unaltered.
+ */
 export function verifyChain(events: readonly AuditEvent[]): { ok: boolean; brokenAt?: number } {
-  let prev = '0'.repeat(64);
+  const genesis = '0'.repeat(64);
+  let prev: string | undefined;
+  let seq: number | undefined;
   for (const ev of events) {
     const { hash, ...body } = ev;
-    if (ev.prev !== prev || sha256Text(canonicalJson(body)) !== hash) return { ok: false, brokenAt: ev.seq };
+    if (!Number.isSafeInteger(ev.seq) || ev.seq < 1) return { ok: false, brokenAt: ev.seq };
+    if (prev === undefined) {
+      if (ev.seq === 1 && ev.prev !== genesis) return { ok: false, brokenAt: ev.seq };
+    } else if (ev.prev !== prev || ev.seq !== (seq as number) + 1) return { ok: false, brokenAt: ev.seq };
+    if (typeof ev.prev !== 'string' || sha256Text(canonicalJson(body)) !== hash) return { ok: false, brokenAt: ev.seq };
     prev = hash;
+    seq = ev.seq;
   }
   return { ok: true };
 }

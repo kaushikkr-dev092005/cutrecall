@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CircleHelp, Cloud, FileUp, Film, Layers3, LoaderCircle, Monitor, Moon, Sun, X } from 'lucide-react';
 import { backend } from './backend.ts';
 import { SAMPLES, type SessionApi } from './state.ts';
@@ -8,15 +8,22 @@ export function Brand({ home }: { home?: () => void }) {
   return home ? <button className="brand" onClick={home} aria-label="Back to project library">{mark}</button> : <div className="brand">{mark}</div>;
 }
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({ title, close, children, className, testId }: { title: string; close: () => void; children: ReactNode; className?: string; testId?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const el = ref.current!;
+    // The browser traps focus while the dialog is modal. Put focus back where it was when the dialog goes away.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     el.showModal();
-    return () => el.close();
+    return () => {
+      el.close();
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
-  return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={close}>
-    <div className="row"><h2 id="dialog-title" className="grow">{title}</h2><button className="icon-btn" aria-label="Close" onClick={close}><X /></button></div>
+  // Escape asks the owner to close. The owner may refuse, for example while a save is running.
+  return <dialog ref={ref} aria-labelledby={titleId} className={className} data-testid={testId} onCancel={(e) => { e.preventDefault(); close(); }}>
+    <div className="row"><h2 id={titleId} className="grow">{title}</h2><button className="icon-btn" aria-label="Close" onClick={close}><X /></button></div>
     {children}
   </dialog>;
 }
@@ -25,7 +32,7 @@ export function Utilities() {
   const [help, setHelp] = useState(false);
   const [light, setLight] = useState(() => (document.documentElement.dataset.studio ?? document.documentElement.dataset.colorMode) === 'light');
   return <>
-    <span className="environment">{backend.kind === 'local' ? <><Monitor />Local preview</> : <><Cloud />Jira workspace</>}</span>
+    <span className="environment" data-testid="environment">{backend.kind === 'local' ? <><Monitor />Local preview · Disconnected</> : <><Cloud />Jira workspace</>}</span>
     <button className="icon-btn" aria-label={light ? 'Use dark theme' : 'Use light theme'} onClick={() => {
       const theme = light ? 'dark' : 'light';
       document.documentElement.dataset.studio = theme;

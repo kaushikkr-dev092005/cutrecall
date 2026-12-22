@@ -24,6 +24,7 @@ export function setRestrictionSpan(c: Campaign, id: string, start: number, endEx
 
 export function setRestrictionLift(c: Campaign, id: string, before: string): Campaign {
   parseInstant(before);
+  if (!c.restrictions.some((x) => x.id === id)) throw new Error(`Unknown restriction ${id}`);
   return { ...c, restrictions: c.restrictions.map((x) => (x.id === id ? { ...x, before, revision: x.revision + 1 } : x)) };
 }
 

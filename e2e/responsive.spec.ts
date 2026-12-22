@@ -15,7 +15,7 @@ test('390 px viewport: no horizontal page overflow, decision visible', async ({ 
   await expect(page.getByTestId('card-bumper')).toHaveAttribute('data-status', 'hold');
   await expect(page.getByTestId('card-bumper')).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: `test-results/screens/06-${testInfo.project.name}.png`, fullPage: true });
-  for (const tab of ['repair', 'verify', 'challenge', 'atlassian', 'lineage', 'evidence', 'timeline']) {
+  for (const tab of ['repair', 'verify', 'release', 'challenge', 'atlassian', 'lineage', 'evidence', 'timeline']) {
     await page.getByTestId('tab-' + tab).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), tab).toBeLessThanOrEqual(0);
   }

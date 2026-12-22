@@ -1,21 +1,55 @@
-import { GraphUnavailableError, type Ctx, type GraphPort, type JiraPort, type JiraProject, type Kv } from '../../backend/ports.ts';
+import { GraphUnavailableError, type Ctx, type GraphPort, type JiraPort, type JiraProject, type Kv, type KvWriteOptions } from '../../backend/ports.ts';
 
+/**
+ * In-memory store. A write with a TTL records it in `ttls`; a write without one clears it (as an
+ * overwrite does in Forge KVS). Entries only expire when a store clock is given, so tests of the
+ * service's own lock ageing never depend on the store deleting anything.
+ */
 export class MemKv implements Kv {
   readonly map = new Map<string, unknown>();
+  /** TTL in seconds requested by the last write of each key. */
+  readonly ttls = new Map<string, number>();
+  private readonly expiresAt = new Map<string, number>();
+  clock: (() => number) | undefined;
+  constructor(clock?: () => number) {
+    this.clock = clock;
+  }
+  private live(k: string) {
+    const at = this.expiresAt.get(k);
+    if (at !== undefined && this.clock && this.clock() >= at) {
+      this.map.delete(k);
+      this.ttls.delete(k);
+      this.expiresAt.delete(k);
+    }
+    return this.map.has(k);
+  }
+  private write(k: string, v: unknown, o?: KvWriteOptions) {
+    this.map.set(k, structuredClone(v));
+    if (o?.ttlSeconds !== undefined) {
+      this.ttls.set(k, o.ttlSeconds);
+      this.expiresAt.set(k, (this.clock?.() ?? 0) + o.ttlSeconds * 1000);
+    } else {
+      this.ttls.delete(k);
+      this.expiresAt.delete(k);
+    }
+  }
   async get<T>(k: string) {
+    if (!this.live(k)) return undefined;
     const v = this.map.get(k);
     return v === undefined ? undefined : (structuredClone(v) as T);
   }
-  async set<T>(k: string, v: T) {
-    this.map.set(k, structuredClone(v));
+  async set<T>(k: string, v: T, o?: KvWriteOptions) {
+    this.write(k, v, o);
   }
-  async setIfAbsent<T>(k: string, v: T) {
-    if (this.map.has(k)) return false;
-    this.map.set(k, structuredClone(v));
+  async setIfAbsent<T>(k: string, v: T, o?: KvWriteOptions) {
+    if (this.live(k)) return false;
+    this.write(k, v, o);
     return true;
   }
   async delete(k: string) {
     this.map.delete(k);
+    this.ttls.delete(k);
+    this.expiresAt.delete(k);
   }
 }
 
@@ -37,16 +71,23 @@ export class FakeJira implements JiraPort {
   searchLag = 0;
   private searchCalls = 0;
   denyProjects = false;
-  readonly project: JiraProject;
+  readonly projectMeta: JiraProject;
+  /** Calls to the full project listing; a commit must use project() instead. */
+  projectsCalls = 0;
   constructor(project: JiraProject = { id: '1', key: 'LIV', name: 'Livery test', issueTypes: [{ id: '10001', name: 'Task', subtask: false, fields: ['summary', 'description', 'labels', 'assignee'], required: ['summary', 'project', 'issuetype'] }] }) {
-    this.project = project;
+    this.projectMeta = project;
   }
   async myself() {
     return { accountId: 'acc-1', displayName: 'Tester' };
   }
   async projects() {
+    this.projectsCalls++;
     if (this.denyProjects) return [];
-    return [this.project];
+    return [this.projectMeta];
+  }
+  async project(key: string, issueTypeId: string) {
+    if (this.denyProjects || key !== this.projectMeta.key) return null;
+    return { ...this.projectMeta, issueTypes: this.projectMeta.issueTypes.filter((t) => t.id === issueTypeId) };
   }
   async issue(key: string) {
     const i = this.issues.find((x) => x.key === key);
@@ -58,7 +99,7 @@ export class FakeJira implements JiraPort {
   }
   async create(fields: Record<string, unknown>) {
     const n = ++this.creates;
-    if (this.failCreate.has(n)) throw new Error('HTTP 500 from fake Jira');
+    if (this.failCreate.has(n)) throw Object.assign(new Error('HTTP 400 rejected before creation'), { status: 400 });
     const issue = { id: String(5000 + this.issues.length), key: `LIV-${100 + this.issues.length}`, fields };
     this.issues.push(issue);
     if (this.timeoutAfterCreate.has(n)) throw new Error('network timeout after request was sent');
@@ -70,13 +111,31 @@ export class FakeJira implements JiraPort {
   async link(type: string, inward: string, outward: string) {
     this.links.push({ type, inward, outward });
   }
-  async assignable() {
+  async assignable(): Promise<{ accountId: string; displayName: string }[]> {
     return [];
+  }
+  /** Comments per work item key, newest first. */
+  commentsByKey = new Map<string, { id: string; author: string; created: string; text: string }[]>();
+  async comment(key: string, id: string) {
+    const comment = this.commentsByKey.get(key)?.find(x => x.id === id);
+    if (!comment) throw new Error('Comment unavailable');
+    return comment;
+  }
+  async comments(key: string, max: number) {
+    return (this.commentsByKey.get(key) ?? []).slice(0, max);
+  }
+  /** Release clearance writes, in order. */
+  clearance: { issueId: string; value: string }[] = [];
+  clearanceMissing = false;
+  async setReleaseClearance(updates: readonly { issueId: string; value: string }[]) {
+    if (this.clearanceMissing) throw new Error('The Release clearance field is not on this site yet. Run forge install --upgrade, then retry.');
+    this.clearance.push(...updates);
+    return { fieldId: 'customfield_10100' };
   }
 }
 
 export class FakeGraph implements GraphPort {
-  items: { ari: string; key: string; summary?: string }[] = [];
+  items: { ari: string; key: string; summary?: string; status?: string; statusCategory?: string }[] = [];
   /** When set, the next hierarchy calls fail as an unavailable graph would. */
   down: string | null = null;
   truncated = false;

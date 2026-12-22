@@ -1,7 +1,9 @@
 * text=auto eol=lf
+*.cmd text eol=crlf
 kit/** -text
 fixtures/** -text
 static/workbench/public/samples/** -text
 *.mp4 binary
 *.jpg binary
 *.png binary
+*.ppm binary

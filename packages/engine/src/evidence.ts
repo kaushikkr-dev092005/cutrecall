@@ -9,6 +9,8 @@ import { pathSummary } from './analysis.ts';
 
 export const ENGINE_VERSION = 'cutrecall-engine/0.1.0';
 
+const finite = (n: number): number | null => (Number.isFinite(n) ? n : null);
+
 export interface EvidenceExtras {
   readonly simulation?: boolean;
   readonly savedRevision?: number;
@@ -79,10 +81,12 @@ export function buildEvidence(c: Campaign, a: CampaignAnalysis, plan: RepairPlan
     costModel: plan.costModel,
     limits: plan.solve.limits,
     nodes: plan.solve.nodes,
-    cost: plan.solve.cost,
-    lowerBound: plan.solve.lowerBound,
+    // An infeasible or unfinished search has no finite cost. JSON cannot carry Infinity, so the report says null.
+    cost: finite(plan.solve.cost),
+    lowerBound: finite(plan.solve.lowerBound),
+    uncovered: plan.solve.uncovered,
     chosen: plan.chosen.map((k) => ({ id: k.id, label: k.label, editCost: k.editCost, reExports: k.reExports, sideEffects: k.sideEffects })),
-    runnerUp: plan.runnerUp ? { cost: plan.runnerUp.cost, why: plan.runnerUp.why } : null,
+    runnerUp: plan.runnerUp ? { cost: finite(plan.runnerUp.cost), why: plan.runnerUp.why } : null,
     candidates: plan.candidates.length,
     sandbox: plan.after ? { remainingHolds: plan.after.holds, newViolations: plan.after.newViolations, residual: plan.after.residual } : null,
     note: 'Cost units are relative editorial effort from the configured model. They do not represent money or measured time.',
@@ -127,15 +131,15 @@ function toMarkdown(c: Campaign, r: EvidenceReport, a: CampaignAnalysis): string
   for (const d of a.deliveries) {
     L.push('', `### ${d.delivery.label}: ${d.label}`, '', d.headline);
     for (const v of d.violations) L.push(`- Source frames ${v.sourceFrames.map(inclusiveLabel).join(', ')} → output ${v.outputSpans.map(inclusiveLabel).join(', ')} (${v.certainty}). ${pathSummary(v.path)}`);
-    if (d.delivery.render) L.push(`- Render SHA-256 \`${d.delivery.render.artifactSha256}\``);
+    if (d.delivery.render) L.push(`- Render SHA-256 \`${d.delivery.render.artifactSha256}\``, `- Render check: ${d.verification.label}. ${d.verification.message}`);
     if (d.delivery.jira) L.push(`- Jira ${d.delivery.jira.key}${d.delivery.jira.removed ? ' (link removed)' : ''}`);
     for (const x of d.reasons) L.push(`- ${x}`);
     L.push('', 'Checked:');
     for (const x of d.checked) L.push(`- ${x}`);
   }
-  const rep = r.repair as { status: string; method: string; cost: number; chosen: { label: string; editCost: number }[]; runnerUp: { why: string } | null; note: string } | undefined;
+  const rep = r.repair as { status: string; method: string; cost: number | null; chosen: { label: string; editCost: number }[]; runnerUp: { why: string } | null; note: string } | undefined;
   if (rep) {
-    L.push('', '## Repair plan', '', `${rep.status} by ${rep.method}, cost ${rep.cost}.`);
+    L.push('', '## Repair plan', '', rep.cost === null ? `${rep.status} by ${rep.method}. No plan covers every hold, so there is no cost.` : `${rep.status} by ${rep.method}, cost ${rep.cost}.`);
     for (const x of rep.chosen) L.push(`- ${x.label} (cost ${x.editCost})`);
     if (rep.runnerUp) L.push('', `Runner-up: ${rep.runnerUp.why}`);
     L.push('', rep.note);

@@ -2,17 +2,31 @@
  * Backend adapter. Inside Jira it calls Forge resolvers through @forge/bridge. Outside Jira it is a
  * clearly labeled local preview: browser storage only, and every Atlassian integration is disconnected.
  */
+import type { GraphReview } from '../../../backend/service.ts';
+import type { BindResult, PolicyCheckResult } from '../../../backend/policy.ts';
 import { campaignDigest, type Campaign } from '@cutrecall/engine';
 
 export type Integration = 'verified' | 'unverified' | 'disconnected' | 'failed';
 export type Out<T> = { ok: true; data: T } | { ok: false; error: string; code: string };
 
+type SaveResult = { revision: number; digest: string; graphReadAt?: string; clearance?: { error?: string }; approvals?: Campaign['approvals'] };
+
 export interface Backend {
   readonly kind: 'forge' | 'local';
   context(): Promise<{ moduleKey?: string; issueKey?: string; siteUrl?: string }>;
   getState(openId?: string): Promise<Out<{ campaign: Campaign; revision: number; digest: string } | null>>;
-  save(campaign: Campaign, expectedRevision: number | null, action: string): Promise<Out<{ revision: number; digest: string }>>;
+  save(campaign: Campaign, expectedRevision: number | null, action: string, graphReview?: GraphReview): Promise<Out<SaveResult>>;
   call<T>(fn: string, payload?: Record<string, unknown>): Promise<Out<T>>;
+}
+
+/** A resolver answer is trusted only when it has the Out shape. Anything else becomes a plain failure. */
+export function normalizeOut<T>(raw: unknown): Out<T> {
+  if (raw && typeof raw === 'object' && typeof (raw as { ok?: unknown }).ok === 'boolean') {
+    const r = raw as { ok: boolean; error?: unknown; code?: unknown };
+    if (r.ok) return raw as Out<T>;
+    return { ok: false, error: typeof r.error === 'string' && r.error ? r.error : 'The request failed.', code: typeof r.code === 'string' && r.code ? r.code : 'internal' };
+  }
+  return { ok: false, error: 'The server returned an unexpected response.', code: 'internal' };
 }
 
 const isForge = (): boolean => typeof window !== 'undefined' && !!(window as unknown as { __bridge?: unknown }).__bridge;
@@ -33,16 +47,16 @@ class ForgeBackend implements Backend {
   async call<T>(fn: string, payload: Record<string, unknown> = {}): Promise<Out<T>> {
     try {
       const { invoke } = await this.bridge;
-      return (await invoke(fn, payload)) as Out<T>;
+      return normalizeOut<T>(await invoke(fn, payload));
     } catch (e) {
-      return { ok: false, error: (e as Error).message, code: 'unavailable' };
+      return { ok: false, error: (e as Error)?.message || 'The request could not be sent.', code: 'unavailable' };
     }
   }
   getState(openId?: string) {
     return this.call<{ campaign: Campaign; revision: number; digest: string } | null>('getState', { openId });
   }
-  save(campaign: Campaign, expectedRevision: number | null, action: string) {
-    return this.call<{ revision: number; digest: string }>('saveCampaign', { campaign, expectedRevision, action });
+  save(campaign: Campaign, expectedRevision: number | null, action: string, graphReview?: GraphReview) {
+    return this.call<SaveResult>('saveCampaign', { campaign, expectedRevision, action, graphReview });
   }
 }
 
@@ -86,7 +100,7 @@ class LocalBackend implements Backend {
       return { ok: false, error: 'Cannot read saved projects. Check browser storage and reload.', code: 'unavailable' };
     }
   }
-  async save(campaign: Campaign, expectedRevision: number | null, _action: string): Promise<Out<{ revision: number; digest: string }>> {
+  async save(campaign: Campaign, expectedRevision: number | null, _action: string): Promise<Out<SaveResult>> {
     try {
       return await withProjectLock<Out<{ revision: number; digest: string }>>(() => {
         const current = decodeProject(localStorage.getItem(KEY));
@@ -112,6 +126,18 @@ class LocalBackend implements Backend {
 
 export const backend: Backend = isForge() ? new ForgeBackend() : new LocalBackend();
 
+/* Policy sources bound to Confluence (R04). The local preview never reaches Confluence. */
+type Pinned = { campaignId?: string; expectedRevision?: number; digest?: string };
+const CONFLUENCE_LOCAL: Out<never> = { ok: false, error: 'Confluence not connected: the local preview has no Atlassian connection.', code: 'disconnected' };
+
+export function bindPolicySource(target: Pinned, input: { restrictionId: string; pageId: string; passage: string }): Promise<Out<BindResult>> {
+  return backend.kind === 'local' ? Promise.resolve(CONFLUENCE_LOCAL) : backend.call<BindResult>('bindPolicySource', { ...target, ...input });
+}
+
+export function checkPolicySources(target: Pinned): Promise<Out<PolicyCheckResult>> {
+  return backend.kind === 'local' ? Promise.resolve(CONFLUENCE_LOCAL) : backend.call<PolicyCheckResult>('checkPolicySources', { ...target });
+}
+
 /** SHA-256 of a local file computed in the browser. The file never leaves the device. */
 export async function hashFile(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -119,11 +145,16 @@ export async function hashFile(file: File): Promise<string> {
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** File names can contain ids and labels from imported data. Keep only characters that are safe on every system. */
+export function safeFileName(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '_').slice(0, 120) || 'download';
+}
+
 export function download(name: string, text: string, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = name;
+  a.download = safeFileName(name);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
