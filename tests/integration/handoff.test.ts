@@ -134,7 +134,7 @@ describe('What changed since the previous check (the app says it, the agent repe
     const { deps, run } = await setup();
     deps.graph.items = [{ ...teaser, status: 'In Progress', statusCategory: 'indeterminate' }];
     const answer = await recheck(deps, run.reference);
-    expect(answer.sinceLastCheck).toBe(`LIV-5 moved from Delivered to In Progress in Jira. Its delivery is unchanged: Hold, 12 restricted frames. No work item was newly linked. ${SAME}`);
+    expect(answer.sinceLastCheck).toBe(`LIV-5 moved from Delivered to In Progress in Jira. Its delivery is unchanged: Hold, 12 restricted frames. No linked item appeared or disappeared. ${SAME}`);
     expect(answer).toMatchObject({ changedSinceWorkbench: true, jiraDoneButBlocked: 0, mapped: [{ key: 'LIV-5', inSavedCampaign: false }] });
     // 3 to 5 is the saved plan against the plan with links, at both checks. It must be labelled as that.
     expect(answer.savedPlanComparison).toMatchObject({ meaning: expect.stringContaining('not a change since the previous check'), original: { holds: 2, effort: 3 }, withLinks: { holds: 3, effort: 5 } });
@@ -145,16 +145,16 @@ describe('What changed since the previous check (the app says it, the agent repe
   it('says nothing changed when nothing did, although the saved plan still differs', async () => {
     const { deps, run } = await setup();
     const answer = await recheck(deps, run.reference);
-    expect(answer.sinceLastCheck).toBe(`Nothing changed since the previous check. No work item was newly linked. ${SAME}`);
+    expect(answer.sinceLastCheck).toBe(`Nothing changed since the previous check. No linked item appeared or disappeared. ${SAME}`);
     expect(answer.savedPlanComparison.original.effort).not.toBe(answer.savedPlanComparison.withLinks.effort);
   });
 
-  it('names an item as newly linked only when the previous check did not have it, and then the totals too', async () => {
+  it('names an item as new only when a complete previous check did not have it, and then the totals too', async () => {
     const { deps, c, saved } = await setup();
     deps.graph.items = [];
     const empty = await svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id });
     deps.graph.items = [teaser, { ari: 'ari:cloud:jira:cloud-1:issue/1009', key: 'LIV-9', status: 'To Do', statusCategory: 'new' }];
-    expect((await recheck(deps, empty.reference)).sinceLastCheck).toBe('Newly linked since the previous check: LIV-5, LIV-9. Totals with linked work changed: deliveries 4 to 5, deliveries on hold 2 to 3, effort units 3 to 5, fresh exports 2 to 3.');
+    expect((await recheck(deps, empty.reference)).sinceLastCheck).toBe('Newly visible as linked work since the previous check: LIV-5, LIV-9. Totals with linked work changed: deliveries 4 to 5, deliveries on hold 2 to 3, effort units 3 to 5, fresh exports 2 to 3.');
   });
 
   it('names a removed link only after a complete read', async () => {
@@ -163,7 +163,7 @@ describe('What changed since the previous check (the app says it, the agent repe
     expect((await recheck(deps, run.reference)).sinceLastCheck).toContain('No longer linked: LIV-5.');
     deps.graph.truncated = true;
     const partial = await recheck(deps, run.reference);
-    expect(partial.sinceLastCheck).toContain('This read is incomplete, so missing links cannot be reported.');
+    expect(partial).toMatchObject({ changedSinceWorkbench: 'cannot tell', sinceLastCheck: 'No change could be confirmed. This check was incomplete, so links and totals are not compared and other changes cannot be ruled out.' });
     expect(JSON.stringify(partial)).not.toContain('LIV-5');
   });
 
@@ -175,7 +175,9 @@ describe('What changed since the previous check (the app says it, the agent repe
     again.deps.graph.items = [{ ari: teaser.ari, key: teaser.key, status: 'x'.repeat(200), statusCategory: 'new' }];
     expect((await recheck(again.deps, again.run.reference)).sinceLastCheck).toContain(`moved from Delivered to ${'x'.repeat(60)} in Jira.`);
     again.deps.graph.items = [{ ari: teaser.ari, key: teaser.key }];
-    expect((await recheck(again.deps, again.run.reference)).sinceLastCheck).toContain('moved from Delivered to unknown in Jira.');
+    const unread = (await recheck(again.deps, again.run.reference)).sinceLastCheck;
+    expect(unread).toContain('Jira status could not be compared for LIV-5.');
+    expect(unread).not.toMatch(/moved|unknown/);
   });
 
   it('admits it cannot say what changed for a reference saved by an older build', async () => {
@@ -183,7 +185,98 @@ describe('What changed since the previous check (the app says it, the agent repe
     for (const [key, value] of deps.kv.map) if (key.startsWith('handoff:')) { const { seen: _seen, ...old } = value as Record<string, unknown>; deps.kv.map.set(key, old); }
     expect((await recheck(deps, run.reference)).sinceLastCheck).toBe('Nothing changed since the previous check.');
     deps.graph.items = [{ ...teaser, status: 'In Progress', statusCategory: 'indeterminate' }];
-    expect((await recheck(deps, run.reference)).sinceLastCheck).toMatch(/did not record enough detail/);
+    expect(await recheck(deps, run.reference)).toMatchObject({ changedSinceWorkbench: 'cannot tell', sinceLastCheck: expect.stringContaining('did not record enough detail') });
+  });
+
+  describe('incomplete coverage is never reported as a change', () => {
+    const other = { ari: 'ari:cloud:jira:cloud-1:issue/1009', key: 'LIV-9', status: 'To Do', statusCategory: 'new' };
+    const OPEN = 'cannot tell';
+    const compare = async (before: object[], beforePartial: boolean, now: object[], nowPartial: boolean) => {
+      const { deps, c, saved } = await setup();
+      deps.graph.items = before as typeof deps.graph.items;
+      deps.graph.truncated = beforePartial;
+      const first = await svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id });
+      expect(first.truncated).toBe(beforePartial); // an incomplete read is stored as the baseline
+      deps.graph.items = now as typeof deps.graph.items;
+      deps.graph.truncated = nowPartial;
+      const answer = await recheck(deps, first.reference);
+      return { flag: answer.changedSinceWorkbench, text: answer.sinceLastCheck, all: JSON.stringify(answer), holds: answer.savedPlanComparison.withLinks.holds, instruction: answer.instruction };
+    };
+
+    it('partial to complete: an item that becomes visible is not called new, and totals are not compared', async () => {
+      const a = await compare([], true, [teaser], false);
+      expect(a.flag).toBe(OPEN);
+      expect(a.text).toBe('No change could be confirmed. Visible now but not in the previous, incomplete check: LIV-5. Whether the link is new is unknown. The previous check was incomplete, so links and totals are not compared.');
+      expect(a.holds).toBe(3); // the current decision itself is still reported in full
+      expect(a.instruction).toContain('Never call an item new, removed or released');
+    });
+
+    it('partial to complete: a status both checks read is still a confirmed change', async () => {
+      const a = await compare([teaser], true, [{ ...teaser, status: 'In Progress', statusCategory: 'indeterminate' }, other], false);
+      expect(a.flag).toBe(true);
+      expect(a.text).toBe('LIV-5 moved from Delivered to In Progress in Jira. Its delivery is unchanged: Hold, 12 restricted frames. Visible now but not in the previous, incomplete check: LIV-9. Whether the link is new is unknown. The previous check was incomplete, so links and totals are not compared.');
+    });
+
+    it('partial to complete: an item seen before and gone from a complete read is no longer linked', async () => {
+      const a = await compare([teaser, other], true, [other], false);
+      expect(a.flag).toBe(true);
+      expect(a.text).toMatch(/^No longer linked: LIV-5\. /);
+      expect(a.text).not.toMatch(/Totals|deliveries on hold/);
+    });
+
+    it('partial to partial: the same items do not prove that nothing changed', async () => {
+      const a = await compare([teaser], true, [teaser], true);
+      expect(a.flag).toBe(OPEN);
+      expect(a.text).toBe('No change could be confirmed. Both checks were incomplete, so links and totals are not compared and other changes cannot be ruled out.');
+    });
+
+    it('partial to partial: a vanished item is neither named nor turned into a lower hold count', async () => {
+      const a = await compare([teaser, other], true, [other], true);
+      expect(a.flag).toBe(OPEN);
+      expect(a.all).not.toContain('LIV-5');
+      expect(a.text).not.toMatch(/hold|effort|removed|No longer|\d to \d/i);
+    });
+
+    it('partial to partial: an extra visible item is not called new', async () => {
+      const a = await compare([other], true, [teaser, other], true);
+      expect(a.flag).toBe(OPEN);
+      expect(a.text).toContain('Visible now but not in the previous, incomplete check: LIV-5. Whether the link is new is unknown.');
+      expect(a.text).not.toMatch(/Newly|Totals with/);
+    });
+
+    it('complete to partial: hides what went missing but still names an item the complete check did not have', async () => {
+      const gone = await compare([teaser, other], false, [other], true);
+      expect(gone.flag).toBe(OPEN);
+      expect(gone.all).not.toContain('LIV-5');
+      const extra = await compare([other], false, [teaser, other], true);
+      expect(extra.flag).toBe(true);
+      expect(extra.text).toMatch(/^Newly visible as linked work since the previous check: LIV-5\. This check was incomplete/);
+    });
+
+    it('a status that could not be read before is not a move from unknown', async () => {
+      const a = await compare([{ ari: teaser.ari, key: teaser.key }], true, [teaser], false);
+      expect(a.flag).toBe(OPEN);
+      expect(a.text).toContain('Jira status could not be compared for LIV-5.');
+      expect(a.text).not.toMatch(/moved|unknown to/);
+    });
+
+    it('access withdrawn between checks makes the read partial, and the item is not named', async () => {
+      const { deps, run } = await setup();
+      deps.graph.items = [];
+      const readIssue = deps.jira.issue.bind(deps.jira);
+      deps.jira.issue = (key) => (key === teaser.key ? Promise.resolve(null) : readIssue(key));
+      const answer = await recheck(deps, run.reference);
+      expect(answer).toMatchObject({ graphIncomplete: true, changedSinceWorkbench: OPEN, noLongerVisible: 0 });
+      expect(JSON.stringify(answer)).not.toContain('LIV-5');
+    });
+
+    it('an old reference without a snapshot does not claim that nothing changed after an incomplete read', async () => {
+      const { deps, c, saved } = await setup();
+      deps.graph.truncated = true;
+      const first = await svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id });
+      for (const [key, value] of deps.kv.map) if (key.startsWith('handoff:')) { const { seen: _seen, ...old } = value as Record<string, unknown>; deps.kv.map.set(key, old); }
+      expect(await recheck(deps, first.reference)).toMatchObject({ changedSinceWorkbench: OPEN, sinceLastCheck: expect.stringContaining('cannot be ruled out') });
+    });
   });
 
   it('keeps no summaries, ARIs or accounts in the stored reference, and a recheck still writes nothing', async () => {

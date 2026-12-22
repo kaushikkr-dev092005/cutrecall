@@ -745,15 +745,25 @@ interface CheckView {
     readonly delivery: string | null; readonly decision: string | null; readonly frames: number | null }[];
   readonly totals: Readonly<Record<string, number | string | null>>;
 }
+/**
+ * Differences between two checks that the reads actually support. An incomplete read says nothing about what it left
+ * out, so anything that depends on absence or on the whole set is null unless both sides needed for it were complete.
+ */
 export interface CheckChanges {
-  readonly statuses: readonly { readonly key: string; readonly from: string | null; readonly to: string | null }[];
+  readonly previousPartial: boolean;
+  readonly currentPartial: boolean;
+  /** Both checks read a status for the item, and it differs. */
+  readonly statuses: readonly { readonly key: string; readonly from: string; readonly to: string }[];
+  /** At least one check could not read the item's status, so it cannot be compared. */
+  readonly statusUnknown: readonly string[];
   readonly decisions: readonly { readonly key: string; readonly from: string; readonly to: string; readonly framesFrom: number; readonly framesTo: number }[];
   readonly remapped: readonly string[];
-  readonly newlyLinked: readonly string[];
-  /** Null when the current read is partial: a missing key then proves nothing. */
+  /** Visible now and not in the previous check. Only new if that check was complete. */
+  readonly appeared: readonly string[];
+  /** Null when the current read is partial: a missing key then proves nothing, and naming it could reveal a hidden item. */
   readonly noLongerLinked: readonly string[] | null;
-  readonly totals: readonly { readonly name: string; readonly from: number | string | null; readonly to: number | string | null }[];
-  readonly coverageChanged: boolean;
+  /** Null unless both checks were complete: a total moves when coverage moves. */
+  readonly totals: readonly { readonly name: string; readonly from: number | string | null; readonly to: number | string | null }[] | null;
 }
 
 function viewOf(run: Pick<GraphRun, 'delta' | 'truncated' | 'comparison'>): CheckView {
@@ -772,15 +782,18 @@ function viewOf(run: Pick<GraphRun, 'delta' | 'truncated' | 'comparison'>): Chec
 function changesSince(before: CheckView, now: CheckView, removed: readonly string[]): CheckChanges {
   const old = new Map(before.items.map((i) => [i.key, i]));
   const both = now.items.flatMap((i) => { const was = old.get(i.key); return was ? [{ was, is: i }] : []; });
+  const unread = ({ was, is }: (typeof both)[number]) => !was.status || !is.status || !was.category || !is.category;
   return {
-    statuses: both.filter(({ was, is }) => was.status !== is.status || was.category !== is.category).map(({ was, is }) => ({ key: is.key, from: was.status, to: is.status })),
+    previousPartial: before.partial, currentPartial: now.partial,
+    statuses: both.filter((x) => !unread(x) && (x.was.status !== x.is.status || x.was.category !== x.is.category)).map(({ was, is }) => ({ key: is.key, from: was.status!, to: is.status! })),
+    statusUnknown: both.filter(unread).map(({ is }) => is.key),
     decisions: both.flatMap(({ was, is }) => (was.delivery === is.delivery && was.decision !== null && is.decision !== null && (was.decision !== is.decision || was.frames !== is.frames)
       ? [{ key: is.key, from: was.decision, to: is.decision, framesFrom: was.frames ?? 0, framesTo: is.frames ?? 0 }] : [])),
     remapped: both.filter(({ was, is }) => was.delivery !== is.delivery).map(({ is }) => is.key),
-    newlyLinked: now.items.filter((i) => !old.has(i.key)).map((i) => i.key),
+    appeared: now.items.filter((i) => !old.has(i.key)).map((i) => i.key),
     noLongerLinked: now.partial ? null : removed.filter((k) => old.has(k)),
-    totals: Object.keys(now.totals).filter((k) => now.totals[k] !== before.totals[k]).map((name) => ({ name, from: before.totals[name] ?? null, to: now.totals[name] ?? null })),
-    coverageChanged: before.partial !== now.partial,
+    totals: before.partial || now.partial ? null
+      : Object.keys(now.totals).filter((k) => now.totals[k] !== before.totals[k]).map((name) => ({ name, from: before.totals[name] ?? null, to: now.totals[name] ?? null })),
   };
 }
 const viewerKey = (accountId: string) => digestOf(accountId);
