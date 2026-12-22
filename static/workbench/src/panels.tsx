@@ -635,7 +635,7 @@ export function AtlassianPanel({ s, a, plan, opts, siteUrl, integrations, setInt
               Read linked work
             </button>
           </div>
-          <p className="small muted">Curated query <span className="tc">jiraWorkItemHierarchy(kinds: LINKED, CHILD)</span>, run as you. Results are permission-filtered: an empty result means “empty or not permitted”, never “no deliveries”.</p>
+          <p className="small muted">Curated query <span className="tc">jiraWorkItemHierarchy</span>, run as you. Jira confirms which items are linked or children; parents and blockers are left out. Results are permission-filtered: an empty result means “empty or not permitted”, never “no deliveries”.</p>
           {!local && s.dirty && <p className="small">Save or discard the preview before reading linked work again.</p>}
           {!local && busy && <p className="small" role="status">{busy}…</p>}
           {!local && <Err msg={err} />}
