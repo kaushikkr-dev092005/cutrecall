@@ -8,6 +8,9 @@ const calls: { kind: string; path?: string; init?: { method?: string; body?: str
 let responder: (c: (typeof calls)[number]) => { status: number; body: unknown } = () => ({ status: 200, body: {} });
 const store = new Map<string, unknown>();
 
+/** What getAppContext().environmentType reports. null: the runtime gives no context (the call throws). */
+let environment: string | null = null;
+
 const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 vi.mock('@forge/api', () => {
@@ -26,7 +29,11 @@ vi.mock('@forge/api', () => {
       return res(r.status, r.body);
     },
   });
-  return { default: { asUser }, asUser, route };
+  const getAppContext = () => {
+    if (environment === null) throw new Error('no runtime');
+    return { environmentType: environment };
+  };
+  return { default: { asUser }, asUser, route, getAppContext };
 });
 
 vi.mock('@forge/kvs', () => ({
@@ -40,11 +47,12 @@ vi.mock('@forge/kvs', () => ({
   },
 }));
 
-const { forgeGraph, forgeJira, forgeKv } = await import('../../backend/forge.ts');
+const { forgeGraph, forgeJira, forgeKv, redactGraphText, summarizeGraphErrors } = await import('../../backend/forge.ts');
 
 beforeEach(() => {
   calls.length = 0;
   store.clear();
+  environment = null;
   responder = () => ({ status: 200, body: {} });
 });
 
@@ -161,6 +169,112 @@ describe('forgeGraph', () => {
     expect((await forgeGraph.echo()).ok).toBe(true);
     responder = () => ({ status: 200, body: { data: { echo: 'other' } } });
     expect((await forgeGraph.echo()).ok).toBe(false);
+  });
+});
+
+describe('forgeGraph diagnostics', () => {
+  const SITE = 'a436116f-02ce-4520-8fbb-7301462a1674';
+  const ARI = `ari:cloud:jira:${SITE}:issue/10001`;
+  /** Text no pattern could recognise as sensitive: a person, a work item title, a key and a quoted value. */
+  const PRIVATE = 'Priya Raman cannot read "Unannounced livery reveal" (SECRET-42), field value \'embargo until Friday\'';
+  const failure = async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = await forgeGraph.hierarchy(ARI, ['LINKED', 'CHILD']).then(() => null, (e: Error & { code?: string; status?: number }) => e);
+    const lines = logged.mock.calls.map((c) => c.join(' '));
+    logged.mockRestore();
+    return { error: error!, lines, entry: lines[0] ? JSON.parse(lines[0].replace('cutrecall graph hierarchy ', '')) : null };
+  };
+  const rejected = (message: string, extensions: Record<string, unknown> = { classification: 'ValidationError' }) =>
+    ({ status: 200, body: { data: null, errors: [{ message, path: ['jiraWorkItemHierarchy', 'edges', 0, 'node', 'Priya'], extensions }] } });
+
+  it('fails closed: outside a development deployment no upstream text reaches the viewer or the log', async () => {
+    for (const env of [null, 'PRODUCTION', 'STAGING', 'development', 'anything']) {
+      environment = env;
+      responder = () => rejected(PRIVATE);
+      const { error, lines, entry } = await failure();
+      expect(error.message).toBe('Teamwork Graph returned no hierarchy (no data; 1 error, first ValidationError)');
+      expect(entry).toEqual({
+        outcome: 'no data', operation: 'cutrecall_relatedDeliveries', kinds: ['LINKED', 'CHILD'], paged: false, errorCount: 1,
+        errors: [{ classification: 'ValidationError', path: 'jiraWorkItemHierarchy.edges.0.node.?', messageLength: PRIVATE.length }],
+      });
+      for (const word of ['Priya', 'Raman', 'livery', 'SECRET-42', 'embargo', SITE, '10001']) expect(`${error.message}\n${lines.join('\n')}`).not.toContain(word);
+    }
+  });
+
+  it('the viewer and Rovo never get upstream text, even on a development deployment', async () => {
+    environment = 'DEVELOPMENT';
+    responder = () => rejected(PRIVATE, { classification: 'Priya Raman', errorType: 'SECRET-42' });
+    const { error } = await failure();
+    expect(error.message).toBe('Teamwork Graph returned no hierarchy (no data; 1 error, first unclassified)');
+  });
+
+  it('a development deployment logs the actual error text, redacted, and never the requested ARI', async () => {
+    environment = 'DEVELOPMENT';
+    responder = () => rejected('Cannot query field "title" on type "JiraWorkItem".');
+    const first = await failure();
+    expect(first.entry.errors).toEqual([{ classification: 'ValidationError', path: 'jiraWorkItemHierarchy.edges.0.node.?', messageLength: 50, message: 'Cannot query field "title" on type "JiraWorkItem".' }]);
+
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: null }, errors: [{
+      message: `Node ${ARI} not found for 712020:${SITE} (5b10ac8d82e05b22cc7d4ef5, kaushik@example.com) at https://one-atlas.atlassian.net/gateway/api?x=1\nBearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkEifQ`,
+      extensions: { errorType: 'NODE_MISSING', statusCode: 404 },
+    }] } });
+    const { error, lines, entry } = await failure();
+    expect(error.message).toBe('Teamwork Graph returned no hierarchy (null hierarchy field; 1 error, first 404)');
+    expect(entry.errors[0].message).toBe('Node [jira issue ARI] not found for [id] ([id], [email]) at [url] [token]');
+    for (const secret of [SITE, 'issue/10001', '712020', '5b10ac8d82e05b22cc7d4ef5', 'example.com', 'atlassian.net', 'eyJ']) expect(lines.join('\n')).not.toContain(secret);
+  });
+
+  it('tells a null answer without any error apart from a rejected query', async () => {
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: null } } });
+    expect((await failure()).error.message).toBe('Teamwork Graph returned no hierarchy (null hierarchy field; no error reported)');
+    responder = () => ({ status: 200, body: { data: null } });
+    expect((await failure()).error.message).toBe('Teamwork Graph returned no hierarchy (no data; no error reported)');
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false } } } } });
+    const { error, entry } = await failure();
+    expect(error.message).toBe('Teamwork Graph returned no hierarchy (no edges list; no error reported)');
+    expect(entry).toMatchObject({ outcome: 'no edges list', errorCount: 0, errors: [] });
+  });
+
+  it('keeps the permission wording and the HTTP status, and logs both outcomes', async () => {
+    responder = () => ({ status: 200, body: { data: null, errors: [{ message: 'unrelated' }, { message: 'User is not permitted to query this organization', extensions: { classification: 'FORBIDDEN' } }] } });
+    const denied = await failure();
+    expect(denied.error.message).toBe('User is not permitted to query Teamwork Graph');
+    expect(denied.entry).toMatchObject({ errorCount: 2, errors: [{ classification: 'unclassified' }, { classification: 'FORBIDDEN' }] });
+    responder = () => ({ status: 502, body: { errors: [{ message: PRIVATE, extensions: { statusCode: 504 } }] } });
+    const http = await failure();
+    expect(http.error).toMatchObject({ code: 'unavailable', status: 502, message: 'Teamwork Graph returned HTTP 502' });
+    expect(http.entry).toMatchObject({ outcome: 'http failure', status: 502, errors: [{ classification: '504', messageLength: PRIVATE.length }] });
+    expect(http.lines.join('\n')).not.toContain('Priya');
+  });
+
+  it('logs errors that arrive beside data and still reports the answer as incomplete', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [], pageInfo: { hasNextPage: false } } }, errors: [{ message: PRIVATE, path: ['jiraWorkItemHierarchy'] }] } });
+    const answer = await forgeGraph.hierarchy(ARI, ['LINKED']);
+    expect(answer).toMatchObject({ items: [], truncated: true });
+    expect(warned.mock.calls).toHaveLength(1);
+    const line = warned.mock.calls[0]!.join(' ');
+    expect(line).toContain('"outcome":"partial answer"');
+    expect(line).not.toMatch(/Priya|livery|a436116f/);
+    warned.mockRestore();
+  });
+
+  it('redaction keeps GraphQL names, caps length and tolerates anything', () => {
+    expect(redactGraphText('Field jiraWorkItemLinkedExternalPullRequests of JiraWorkItemHierarchyConnection is null')).toBe('Field jiraWorkItemLinkedExternalPullRequests of JiraWorkItemHierarchyConnection is null');
+    expect(redactGraphText('ati:cloud:jira:issue is a type, ari:cloud:identity::user/abc123 is a person')).toBe('ati:cloud:jira:issue is a type, [identity user ARI] is a person');
+    expect(redactGraphText('x'.repeat(500))).toHaveLength(180);
+    expect(redactGraphText('x'.repeat(500)).endsWith('…')).toBe(true);
+    for (const odd of [undefined, null, 42, {}, ['a']]) expect(redactGraphText(odd)).toBe('');
+  });
+
+  it('summaries keep at most three errors, a category from the fixed list and this query\'s own field names', () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({ message: `e${i}` }));
+    expect(summarizeGraphErrors(many, true).map((e) => e.message)).toEqual(['e0', 'e1', 'e2']);
+    expect(summarizeGraphErrors(many)).toEqual(Array(3).fill({ classification: 'unclassified', messageLength: 2 }));
+    expect(summarizeGraphErrors([null, 'text', { extensions: { classification: { nested: true }, code: 'Priya Raman' }, path: ['edges', 'Priya', 3, {}, 1.5] }]))
+      .toEqual([{ classification: 'unclassified', messageLength: 0 }, { classification: 'unclassified', messageLength: 0 }, { classification: 'unclassified', path: 'edges.?.3.?.?', messageLength: 0 }]);
+    expect(summarizeGraphErrors([{ extensions: { code: 'Priya Raman' } }], true)).toEqual([{ classification: 'unclassified', messageLength: 0, message: 'no message', label: 'Priya Raman' }]);
+    for (const none of [undefined, null, 'errors', {}]) expect(summarizeGraphErrors(none)).toEqual([]);
   });
 });
 

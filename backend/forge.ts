@@ -1,5 +1,5 @@
 /** Forge implementations of the ports. Jira and graph queries run as the user, except the app-owned clearance field. */
-import api, { route } from '@forge/api';
+import api, { getAppContext, route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { GraphUnavailableError, type GraphPort, type JiraPort, type JiraProject, type Kv } from './ports.ts';
 
@@ -171,6 +171,70 @@ type GraphPage = {
   errors?: unknown[];
 };
 
+/**
+ * Upstream error text with identifiers removed, on one line and capped, so it can be logged and shown.
+ * GraphQL type and field names survive; ARIs, site and account IDs, emails, URLs and token-like runs do not.
+ */
+export function redactGraphText(value: unknown, max = 180): string {
+  const text = (typeof value === 'string' ? value : '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\bBearer\s+\S+/gi, '[token]')
+    .replace(/https?:\/\/[^\s"'<>)\]]+/gi, '[url]')
+    .replace(/\bari:cloud:([a-z0-9.-]+):[^:\s"'/]*:([a-z0-9-]+)\/[^\s"'`,;)\]}]+/gi, '[$1 $2 ARI]')
+    .replace(/\bari:[^\s"'`,;)\]}]+/gi, '[ARI]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, '[email]')
+    .replace(/\b(?:\d{5,7}:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\b[0-9a-f]{24}\b/gi, '[id]')
+    .replace(/(?<![\w+/=-])(?=[\w+/=-]*\d)[\w+/=-]{32,}(?![\w+/=-])/g, '[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Error categories this app will repeat. Anything else is reported as "unclassified". */
+const GRAPH_LABELS = new Set([
+  'InvalidSyntax', 'ValidationError', 'DataFetchingException', 'NullValueInNonNullableField', 'OperationNotSupported', 'ExecutionAborted',
+  'BAD_REQUEST', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED', 'GRAPHQL_PARSE_FAILED', 'UNAUTHENTICATED', 'UNAUTHORIZED', 'FORBIDDEN',
+  'NOT_FOUND', 'TIMEOUT', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE', 'INTERNAL_ERROR', 'INTERNAL_SERVER_ERROR',
+]);
+/** Field names of the hierarchy query itself: the only path segments worth repeating. */
+const GRAPH_FIELDS = new Set(['jiraWorkItemHierarchy', 'edges', 'node', 'id', 'key', 'status', 'name', 'statusCategory', 'pageInfo', 'hasNextPage', 'endCursor']);
+
+export type GraphErrorSummary = { classification: string; path?: string; messageLength: number; message?: string; label?: string };
+
+/**
+ * The first few GraphQL errors. By default this is fail-closed: a category from a fixed list, a path made of this
+ * query's own field names, and the length of the message. Upstream message text can quote names, issue keys or
+ * field values that no pattern recognises, so it is included (redacted) only when `verbatim` is set.
+ */
+export function summarizeGraphErrors(errors: unknown, verbatim = false, limit = 3): GraphErrorSummary[] {
+  if (!Array.isArray(errors)) return [];
+  return errors.slice(0, limit).map((e) => {
+    const err = (e && typeof e === 'object' ? e : {}) as { message?: unknown; path?: unknown; extensions?: unknown };
+    const ext = (err.extensions && typeof err.extensions === 'object' ? err.extensions : {}) as Record<string, unknown>;
+    const labels = [ext.classification, ext.errorType, ext.code, ext.statusCode].filter((v) => typeof v === 'string' || typeof v === 'number').map(String);
+    const known = labels.find((v) => GRAPH_LABELS.has(v) || /^[1-5]\d\d$/.test(v));
+    const path = Array.isArray(err.path)
+      ? err.path.slice(0, 8).map((p) => (typeof p === 'number' && Number.isInteger(p) ? String(p) : typeof p === 'string' && GRAPH_FIELDS.has(p) ? p : '?')).join('.')
+      : '';
+    return {
+      classification: known ?? 'unclassified',
+      ...(path ? { path } : {}),
+      messageLength: typeof err.message === 'string' ? err.message.length : 0,
+      ...(verbatim ? { message: redactGraphText(err.message) || 'no message', ...(labels[0] && !known ? { label: redactGraphText(labels[0], 48) } : {}) } : {}),
+    };
+  });
+}
+
+/** Only a development deployment may log upstream text. Unknown, staging and production all count as closed. */
+function developmentDeployment(): boolean {
+  try {
+    return getAppContext().environmentType === 'DEVELOPMENT';
+  } catch {
+    return false;
+  }
+}
+
 async function hierarchyPage(id: string, kinds: readonly string[], after: string | null) {
   let res: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestTeamworkGraph']>>;
   try {
@@ -178,7 +242,21 @@ async function hierarchyPage(id: string, kinds: readonly string[], after: string
   } catch {
     throw new GraphUnavailableError('Teamwork Graph did not answer');
   }
-  if (!res.ok) throw new GraphUnavailableError(`Teamwork Graph returned HTTP ${res.status}${res.status === 403 ? ' (permission denied)' : ''}`, res.status);
+  // Developer log. Never the requested ARI (it names the site and the work item), and upstream text only on a
+  // development deployment: production logs hold other sites' data and get the fixed categories alone.
+  const log = (level: 'error' | 'warn', outcome: string, errors: unknown, status?: number) =>
+    console[level]('cutrecall graph hierarchy', JSON.stringify({
+      outcome, operation: 'cutrecall_relatedDeliveries', kinds, paged: after !== null, ...(status === undefined ? {} : { status }),
+      errorCount: Array.isArray(errors) ? errors.length : 0, errors: summarizeGraphErrors(errors, developmentDeployment()),
+    }));
+  if (!res.ok) {
+    let body: GraphPage | null = null;
+    try {
+      body = (await res.json()) as GraphPage | null;
+    } catch { /* not JSON: the status is the evidence */ }
+    log('error', 'http failure', body?.errors, res.status);
+    throw new GraphUnavailableError(`Teamwork Graph returned HTTP ${res.status}${res.status === 403 ? ' (permission denied)' : ''}`, res.status);
+  }
   let raw: GraphPage;
   try {
     raw = (await res.json()) as GraphPage;
@@ -187,9 +265,17 @@ async function hierarchyPage(id: string, kinds: readonly string[], after: string
   }
   const h = raw?.data?.jiraWorkItemHierarchy;
   if (!h || !Array.isArray(h.edges)) {
-    const denied = /not permitted|forbidden/i.test(String((raw?.errors?.[0] as { message?: string })?.message));
-    throw new GraphUnavailableError(denied ? 'User is not permitted to query Teamwork Graph' : 'Teamwork Graph returned no hierarchy');
+    const shape = !raw || typeof raw !== 'object' ? 'unexpected response' : raw.data == null ? 'no data' : h == null ? 'null hierarchy field' : 'no edges list';
+    const all = Array.isArray(raw?.errors) ? raw.errors : [];
+    log('error', shape, all);
+    if (all.some((e) => /not permitted|forbidden/i.test(String((e as { message?: unknown } | null)?.message)))) throw new GraphUnavailableError('User is not permitted to query Teamwork Graph');
+    // Shown to the viewer and to Rovo, so fixed words only: the shape of the answer and a category from GRAPH_LABELS.
+    // A bare "no hierarchy" could not tell a rejected query from a missing item. The text itself is in the development log.
+    const first = summarizeGraphErrors(all)[0];
+    const detail = first ? `${all.length} error${all.length === 1 ? '' : 's'}, first ${first.classification}` : 'no error reported';
+    throw new GraphUnavailableError(`Teamwork Graph returned no hierarchy (${shape}; ${detail})`);
   }
+  if (Array.isArray(raw.errors) && raw.errors.length) log('warn', 'partial answer', raw.errors);
   return { edges: h.edges, pageInfo: h.pageInfo, errors: Array.isArray(raw.errors) ? raw.errors : [] };
 }
 
