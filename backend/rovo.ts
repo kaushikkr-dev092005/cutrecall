@@ -3,7 +3,7 @@
  * with their provenance. The only write is a draft restriction, which changes nothing until the producer
  * confirms it in CutRecall.
  */
-import type { recheckGraph } from './service.ts';
+import type { CheckChanges, recheckGraph } from './service.ts';
 import { analyzeCampaign, planRepairs, inclusiveLabel, pathSummary, describeInstant, parseInstant, assetKey, type Campaign } from '../packages/engine/src/index.ts';
 
 const tag = (c: Campaign, revision: number) => ({ campaign: c.label, campaignRevision: revision, sampleData: c.synthetic, computedBy: 'Saved campaign only. For current linked work use Check handoff.' });
@@ -93,7 +93,33 @@ export function listPendingEvidence(c: Campaign, revision: number, q?: string) {
 }
 
 /** Small output for chat. Never return raw Jira text, cached invisible keys or platform identifiers. */
-export function handoffAnswer(reference: string, { run, changed, checkedAt }: Awaited<ReturnType<typeof recheckGraph>>) {
+const TOTAL_NAMES: Record<string, string> = { deliveries: 'deliveries', holds: 'deliveries on hold', takedowns: 'takedowns required', reviews: 'deliveries needing review', effort: 'effort units', exports: 'fresh exports', solver: 'plan status' };
+
+/** What is different from the previous check, in words the agent can repeat. The app decides this, not the model. */
+export function changeSummary(changed: boolean, c: CheckChanges | null, now: { key: string; decision: string; affectedFrames: number }[], totals: Record<string, unknown>): string {
+  if (!c) return changed ? 'Something changed since the previous check, but that check did not record enough detail to say what. Read linked work again in CutRecall.' : 'Nothing changed since the previous check.';
+  const say = (v: string | number | null) => (v === null || v === '' ? 'unknown' : String(v).slice(0, 60));
+  const list = (keys: readonly string[]) => (keys.length > 6 ? `${keys.slice(0, 6).join(', ')} and ${keys.length - 6} more` : keys.join(', '));
+  const out: string[] = [];
+  for (const s of c.statuses.slice(0, 6)) {
+    const d = now.find((x) => x.key === s.key);
+    const same = d && !c.decisions.some((x) => x.key === s.key) && !c.remapped.includes(s.key);
+    out.push(`${s.key} moved from ${say(s.from)} to ${say(s.to)} in Jira.${same ? ` Its delivery is unchanged: ${d.decision}, ${d.affectedFrames} restricted ${d.affectedFrames === 1 ? 'frame' : 'frames'}.` : ''}`);
+  }
+  if (c.statuses.length > 6) out.push(`${c.statuses.length - 6} more status changes.`);
+  for (const d of c.decisions.slice(0, 6)) out.push(`${d.key}'s delivery went from ${d.from} (${d.framesFrom} restricted frames) to ${d.to} (${d.framesTo}).`);
+  if (c.remapped.length) out.push(`Delivery mapping changed: ${list(c.remapped)}.`);
+  out.push(c.newlyLinked.length ? `Newly linked since the previous check: ${list(c.newlyLinked)}.` : 'No work item was newly linked.');
+  if (c.noLongerLinked === null) out.push('This read is incomplete, so missing links cannot be reported.');
+  else if (c.noLongerLinked.length) out.push(`No longer linked: ${list(c.noLongerLinked)}.`);
+  if (c.coverageChanged && c.noLongerLinked !== null) out.push('The previous check was incomplete and this one is complete.');
+  out.push(c.totals.length
+    ? `Totals with linked work changed: ${c.totals.map((t) => `${TOTAL_NAMES[t.name] ?? t.name} ${say(t.from)} to ${say(t.to)}`).join(', ')}.`
+    : `Totals with linked work are the same as before: ${['deliveries', 'holds', 'effort'].map((k) => `${say(totals[k] as number | null)} ${TOTAL_NAMES[k]}`).join(', ')}.`);
+  return `${changed ? '' : 'Nothing changed since the previous check. '}${out.join(' ')}`;
+}
+
+export function handoffAnswer(reference: string, { run, changed, checkedAt, changes }: Awaited<ReturnType<typeof recheckGraph>>) {
   const h = run.comparison;
   const conflicts = h.mapped.filter(d => d.doneButBlocked);
   const missingStatus = h.mapped.filter(d => !d.category).length;
@@ -103,20 +129,25 @@ export function handoffAnswer(reference: string, { run, changed, checkedAt }: Aw
   const clipped = rows.length > limit || (h.oldPlanMisses?.length ?? 0) > limit || h.repairs.length > limit ||
     rows.some(r => r.evidence.length > 2);
   const partial = run.truncated || clipped || issuesToReview > 0 || !run.returnedKeys.length;
-  const compact = <T extends HandoffRow>(row: T) => ({ ...row, evidence: row.evidence.slice(0, 2) });
+  const compact = <T extends HandoffRow>(row: T) => {
+    // `added` means "not in the saved campaign yet", which reads as "newly linked" when shown next to a recheck.
+    const { added, ...rest } = row as T & { added?: boolean };
+    return { ...rest, ...(added === undefined ? {} : { inSavedCampaign: !added }), evidence: row.evidence.slice(0, 2) };
+  };
   return {
     reference, comparedAt: checkedAt, rereadAt: run.at, root: run.campaignIssue, revision: run.revision,
     read: run.query, coverage: partial ? 'limited, review required' : 'visible linked work only',
-    changedSinceWorkbench: changed, syntheticMedia: h.sample, graphPages: run.pages,
+    changedSinceWorkbench: changed, sinceLastCheck: changeSummary(changed, changes, h.mapped, h.after), syntheticMedia: h.sample, graphPages: run.pages,
     graphIncomplete: run.truncated, unmapped: run.delta.triage.length, noLongerVisible: run.delta.removed.length,
     unknownStatus: missingStatus, abbreviated: clipped, visibleCount: run.returnedKeys.length,
     jiraDoneButBlocked: conflicts.length, mapped: rows.slice(0, limit).map(compact),
-    original: h.before, withLinks: h.after,
+    savedPlanComparison: { meaning: 'Saved campaign without linked work, against the same campaign with it, both now. This is not a change since the previous check.', original: h.before, withLinks: h.after },
     oldPlanMisses: h.oldPlanMisses?.slice(0, limit).map(compact) ?? null,
     proposedRepairs: h.repairs.slice(0, limit), remainingExposureCount: h.newPlanResidual?.length ?? null,
     remainingReviews: h.newPlanReviews.length, basis: h.planBasis,
     instruction: [
-      changed ? 'Results changed. Tell the user to refresh the workbench first.' : 'Compare the saved plan and visible linked work.',
+      'For what changed, repeat sinceLastCheck and nothing else. Never present savedPlanComparison, inSavedCampaign or proposedRepairs as changes; describe them separately as the current comparison and a simulated proposal.',
+      changed ? 'Tell the user to refresh the workbench.' : 'Compare the saved plan and visible linked work.',
       partial ? 'Coverage is limited. Do not infer safety or link deletion from absence.' : '',
       'Jira completion is workflow status only. Production owners come from the campaign. Cite exact frames, revision and Jira keys. Never authorize publication.',
     ].filter(Boolean).join(' '),

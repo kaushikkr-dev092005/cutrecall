@@ -344,6 +344,22 @@ describe('forgeGraph relationships (the graph is asked without kinds, Jira says 
     expect(calls.map((c) => c.kind)).toEqual(['twg', 'twg', 'twg', 'twg', 'jira']);
   });
 
+  it('four full pages are a complete read of 100 items, and one item more makes it partial', async () => {
+    for (const total of [100, 101]) {
+      calls.length = 0;
+      const all = Array.from({ length: total }, (_, i) => `LIV-${i + 2}`);
+      responder = (c) => {
+        if (c.kind === 'jira') return relates(...all);
+        const from = Number((c.variables as { after?: string }).after ?? 0);
+        return { status: 200, body: { data: { jiraWorkItemHierarchy: { edges: all.slice(from, from + 25).map(node), pageInfo: { hasNextPage: from + 25 < total, endCursor: String(from + 25) } } } } };
+      };
+      const out = await keys();
+      expect(out.keys).toHaveLength(100);
+      expect(out.truncated).toBe(total > 100);
+      expect(calls.filter((c) => c.kind === 'twg')).toHaveLength(4);
+    }
+  });
+
   it('a refused, failed or unreadable Jira read is unavailable in fixed words, never an unsorted list', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const secret = 'Priya cannot see SECRET-42';

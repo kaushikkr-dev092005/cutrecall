@@ -7,7 +7,7 @@ import { download } from './backend.ts';
 function AskRovo({ reference }: { reference: string }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const prompt = `Recheck CutRecall handoff ${reference} with Check handoff. What has changed? Which completed work still has a problem? Cite source and output frames, the old plan's misses, effort and the next owner.`;
+  const prompt = `Recheck CutRecall handoff ${reference} with Check handoff. First, what changed since my last read, including any Jira status? Then, as it stands now: which completed work still has a problem? Cite source and output frames, the old plan's misses, effort and the next owner.`;
   const open = async () => {
     setBusy(true);
     try {

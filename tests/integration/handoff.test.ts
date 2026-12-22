@@ -46,7 +46,7 @@ describe('Jira and Rovo handoff (fake platform, real engine)', () => {
     const answer = handoffAnswer(run.reference, await svc.recheckGraph(deps, ctx(), run.reference));
     expect(answer.changedSinceWorkbench).toBe(true);
     expect(answer.jiraDoneButBlocked).toBe(0);
-    expect(answer.withLinks.holds).toBe(4);
+    expect(answer.savedPlanComparison.withLinks.holds).toBe(4);
   });
 
   it('ignores unrelated items, reports incomplete coverage and never invents a clean result', async () => {
@@ -55,7 +55,7 @@ describe('Jira and Rovo handoff (fake platform, real engine)', () => {
     deps.graph.truncated = true;
     const answer = handoffAnswer(run.reference, await svc.recheckGraph(deps, ctx(), run.reference));
     expect(answer).toMatchObject({ changedSinceWorkbench: true, noLongerVisible: 0, unmapped: 1,
-      graphIncomplete: true, jiraDoneButBlocked: 0, withLinks: { holds: 2, effort: 3 } });
+      graphIncomplete: true, jiraDoneButBlocked: 0, savedPlanComparison: { withLinks: { holds: 2, effort: 3 } } });
     expect(JSON.stringify(answer)).not.toMatch(/authorize publishing|LIV-5/);
     expect(answer.coverage).toContain('limited');
     deps.graph.down = 'offline';
@@ -123,6 +123,76 @@ describe('Jira and Rovo handoff (fake platform, real engine)', () => {
     const other = await svc.refreshGraph(deps, ctx('other'), 'LIV-1');
     expect(other.delta.removed).toEqual([]);
     await expect(svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id, digest: 'wrong' })).rejects.toMatchObject({ code: 'conflict' });
+  });
+});
+
+describe('What changed since the previous check (the app says it, the agent repeats it)', () => {
+  const recheck = async (deps: Awaited<ReturnType<typeof setup>>['deps'], reference: string) => handoffAnswer(reference, await svc.recheckGraph(deps, ctx(), reference));
+  const SAME = 'Totals with linked work are the same as before: 5 deliveries, 3 deliveries on hold, 5 effort units.';
+
+  it('reports Done to In Progress as the only change, not an old link or the saved plan gap', async () => {
+    const { deps, run } = await setup();
+    deps.graph.items = [{ ...teaser, status: 'In Progress', statusCategory: 'indeterminate' }];
+    const answer = await recheck(deps, run.reference);
+    expect(answer.sinceLastCheck).toBe(`LIV-5 moved from Delivered to In Progress in Jira. Its delivery is unchanged: Hold, 12 restricted frames. No work item was newly linked. ${SAME}`);
+    expect(answer).toMatchObject({ changedSinceWorkbench: true, jiraDoneButBlocked: 0, mapped: [{ key: 'LIV-5', inSavedCampaign: false }] });
+    // 3 to 5 is the saved plan against the plan with links, at both checks. It must be labelled as that.
+    expect(answer.savedPlanComparison).toMatchObject({ meaning: expect.stringContaining('not a change since the previous check'), original: { holds: 2, effort: 3 }, withLinks: { holds: 3, effort: 5 } });
+    expect(JSON.stringify(answer)).not.toMatch(/"added"/);
+    expect(answer.instruction).toContain('repeat sinceLastCheck and nothing else');
+  });
+
+  it('says nothing changed when nothing did, although the saved plan still differs', async () => {
+    const { deps, run } = await setup();
+    const answer = await recheck(deps, run.reference);
+    expect(answer.sinceLastCheck).toBe(`Nothing changed since the previous check. No work item was newly linked. ${SAME}`);
+    expect(answer.savedPlanComparison.original.effort).not.toBe(answer.savedPlanComparison.withLinks.effort);
+  });
+
+  it('names an item as newly linked only when the previous check did not have it, and then the totals too', async () => {
+    const { deps, c, saved } = await setup();
+    deps.graph.items = [];
+    const empty = await svc.refreshGraph(deps, ctx(), 'LIV-1', { ...saved, campaignId: c.id });
+    deps.graph.items = [teaser, { ari: 'ari:cloud:jira:cloud-1:issue/1009', key: 'LIV-9', status: 'To Do', statusCategory: 'new' }];
+    expect((await recheck(deps, empty.reference)).sinceLastCheck).toBe('Newly linked since the previous check: LIV-5, LIV-9. Totals with linked work changed: deliveries 4 to 5, deliveries on hold 2 to 3, effort units 3 to 5, fresh exports 2 to 3.');
+  });
+
+  it('names a removed link only after a complete read', async () => {
+    const { deps, run } = await setup();
+    deps.graph.items = [];
+    expect((await recheck(deps, run.reference)).sinceLastCheck).toContain('No longer linked: LIV-5.');
+    deps.graph.truncated = true;
+    const partial = await recheck(deps, run.reference);
+    expect(partial.sinceLastCheck).toContain('This read is incomplete, so missing links cannot be reported.');
+    expect(JSON.stringify(partial)).not.toContain('LIV-5');
+  });
+
+  it('reports a changed mapping, a missing status and a long status name safely', async () => {
+    const { deps, run, c } = await setup();
+    await svc.setMapping(deps, c.id, { issueKey: teaser.key, deliveryId: 'launch', source: 'manual' }, 'teaser');
+    expect((await recheck(deps, run.reference)).sinceLastCheck).toContain('Delivery mapping changed: LIV-5.');
+    const again = await setup();
+    again.deps.graph.items = [{ ari: teaser.ari, key: teaser.key, status: 'x'.repeat(200), statusCategory: 'new' }];
+    expect((await recheck(again.deps, again.run.reference)).sinceLastCheck).toContain(`moved from Delivered to ${'x'.repeat(60)} in Jira.`);
+    again.deps.graph.items = [{ ari: teaser.ari, key: teaser.key }];
+    expect((await recheck(again.deps, again.run.reference)).sinceLastCheck).toContain('moved from Delivered to unknown in Jira.');
+  });
+
+  it('admits it cannot say what changed for a reference saved by an older build', async () => {
+    const { deps, run } = await setup();
+    for (const [key, value] of deps.kv.map) if (key.startsWith('handoff:')) { const { seen: _seen, ...old } = value as Record<string, unknown>; deps.kv.map.set(key, old); }
+    expect((await recheck(deps, run.reference)).sinceLastCheck).toBe('Nothing changed since the previous check.');
+    deps.graph.items = [{ ...teaser, status: 'In Progress', statusCategory: 'indeterminate' }];
+    expect((await recheck(deps, run.reference)).sinceLastCheck).toMatch(/did not record enough detail/);
+  });
+
+  it('keeps no summaries, ARIs or accounts in the stored reference, and a recheck still writes nothing', async () => {
+    const { deps, run } = await setup();
+    const stored = [...deps.kv.map].filter(([k]) => k.startsWith('handoff:')).map(([, v]) => v);
+    expect(JSON.stringify(stored)).not.toMatch(/ari:cloud|acc-1|summary/);
+    const before = structuredClone(deps.kv.map);
+    await recheck(deps, run.reference);
+    expect(deps.kv.map).toEqual(before);
   });
 });
 

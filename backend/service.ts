@@ -393,6 +393,54 @@ export interface GraphRun {
 interface CheckTarget { campaignId: string; revision: number; digest: string }
 interface Reference extends CheckTarget {
   reference: string; root: string; cloudId: string; at: string; decisionDigest: string;
+  /** What that check showed, so the next one can say what is different. Absent on references from older builds. */
+  seen?: CheckView;
+}
+
+/** The part of a check a person would compare: Jira status, delivery decision and totals. No summaries, no media. */
+interface CheckView {
+  readonly partial: boolean;
+  readonly items: readonly { readonly key: string; readonly status: string | null; readonly category: string | null;
+    readonly delivery: string | null; readonly decision: string | null; readonly frames: number | null }[];
+  readonly totals: Readonly<Record<string, number | string | null>>;
+}
+export interface CheckChanges {
+  readonly statuses: readonly { readonly key: string; readonly from: string | null; readonly to: string | null }[];
+  readonly decisions: readonly { readonly key: string; readonly from: string; readonly to: string; readonly framesFrom: number; readonly framesTo: number }[];
+  readonly remapped: readonly string[];
+  readonly newlyLinked: readonly string[];
+  /** Null when the current read is partial: a missing key then proves nothing. */
+  readonly noLongerLinked: readonly string[] | null;
+  readonly totals: readonly { readonly name: string; readonly from: number | string | null; readonly to: number | string | null }[];
+  readonly coverageChanged: boolean;
+}
+
+function viewOf(run: Pick<GraphRun, 'delta' | 'truncated' | 'comparison'>): CheckView {
+  const mapped = new Map(run.comparison.mapped.map((m) => [m.key, m]));
+  return {
+    partial: run.truncated,
+    items: [...run.delta.linked].sort((a, b) => a.key.localeCompare(b.key)).map((i) => {
+      const m = mapped.get(i.key);
+      return { key: i.key, status: i.status ?? null, category: i.statusCategory ?? null,
+        delivery: m?.id ?? null, decision: m?.decision ?? null, frames: m?.affectedFrames ?? null };
+    }),
+    totals: { ...run.comparison.after },
+  };
+}
+
+function changesSince(before: CheckView, now: CheckView, removed: readonly string[]): CheckChanges {
+  const old = new Map(before.items.map((i) => [i.key, i]));
+  const both = now.items.flatMap((i) => { const was = old.get(i.key); return was ? [{ was, is: i }] : []; });
+  return {
+    statuses: both.filter(({ was, is }) => was.status !== is.status || was.category !== is.category).map(({ was, is }) => ({ key: is.key, from: was.status, to: is.status })),
+    decisions: both.flatMap(({ was, is }) => (was.delivery === is.delivery && was.decision !== null && is.decision !== null && (was.decision !== is.decision || was.frames !== is.frames)
+      ? [{ key: is.key, from: was.decision, to: is.decision, framesFrom: was.frames ?? 0, framesTo: is.frames ?? 0 }] : [])),
+    remapped: both.filter(({ was, is }) => was.delivery !== is.delivery).map(({ is }) => is.key),
+    newlyLinked: now.items.filter((i) => !old.has(i.key)).map((i) => i.key),
+    noLongerLinked: now.partial ? null : removed.filter((k) => old.has(k)),
+    totals: Object.keys(now.totals).filter((k) => now.totals[k] !== before.totals[k]).map((name) => ({ name, from: before.totals[name] ?? null, to: now.totals[name] ?? null })),
+    coverageChanged: before.partial !== now.partial,
+  };
 }
 const viewerKey = (accountId: string) => digestOf(accountId);
 const lastCheckKey = (accountId: string) => `handoff:${viewerKey(accountId)}`;
@@ -452,7 +500,7 @@ async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarge
   };
   const head = await d.kv.get<Head>(`campaign:${s.campaign.id}:head`);
   if (head?.revision !== s.revision || head.digest !== s.digest) throw new ConflictError('The project changed during the graph read. Refresh and try again.');
-  const ref: Reference = { reference, root, decisionDigest, at, cloudId: ctx.cloudId, campaignId: s.campaign.id, revision: s.revision, digest: s.digest };
+  const ref: Reference = { reference, root, decisionDigest, at, cloudId: ctx.cloudId, campaignId: s.campaign.id, revision: s.revision, digest: s.digest, seen: viewOf(run) };
   // Keep unresolved mapped links in view across retries until the relationship returns.
   const retained = partial ? previous : delta.removed.filter(x => x.deliveryId).map(x => x.key);
   const baseline = [...new Set([...retained, ...returnedKeys])];
@@ -486,7 +534,10 @@ export async function recheckGraph(d: Deps, ctx: Ctx, input: string) {
   if (latest?.reference !== reference || !Number.isFinite(elapsed) || elapsed < 0 || elapsed > 15 * 60_000) {
     throw new ConflictError('Check expired or replaced. Read linked work again.');
   }
-  return { run, projection, changed: run.decisionDigest !== ref.decisionDigest, checkedAt: ref.at };
+  return {
+    run, projection, changed: run.decisionDigest !== ref.decisionDigest, checkedAt: ref.at,
+    changes: ref.seen ? changesSince(ref.seen, viewOf(run), run.delta.removed.map((x) => x.key)) : null,
+  };
 }
 
 export interface GraphReview {
