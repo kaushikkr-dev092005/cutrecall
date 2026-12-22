@@ -155,8 +155,13 @@ export const _resetFieldCache = () => {
   cachedClearanceField = null;
 };
 
-const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $kinds: [JiraWorkItemHierarchyKind!], $after: String) {
-  jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25, after: $after) {
+/*
+ * No `kinds` argument. On 22 December 2026 the live graph refused every request that had one (inline or variable,
+ * one kind or two) with OperationNotSupported and answered the same request without it. The unfiltered answer also
+ * holds parents and blockers and does not say which is which, so relationsOf() sorts them out with Jira.
+ */
+const HIERARCHY = `query cutrecall_relatedDeliveries($id: ID!, $after: String) {
+  jiraWorkItemHierarchy(id: $id, first: 25, after: $after) {
     edges { node { __typename ... on JiraWorkItem { id key status { name statusCategory { key } } } } }
     pageInfo { hasNextPage endCursor }
   }
@@ -235,10 +240,10 @@ function developmentDeployment(): boolean {
   }
 }
 
-async function hierarchyPage(id: string, kinds: readonly string[], after: string | null) {
+async function hierarchyPage(id: string, after: string | null) {
   let res: Awaited<ReturnType<ReturnType<typeof api.asUser>['requestTeamworkGraph']>>;
   try {
-    res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id, kinds, after }, 'cutrecall_relatedDeliveries');
+    res = await api.asUser().requestTeamworkGraph(HIERARCHY, { id, ...(after === null ? {} : { after }) }, 'cutrecall_relatedDeliveries');
   } catch {
     throw new GraphUnavailableError('Teamwork Graph did not answer');
   }
@@ -246,7 +251,7 @@ async function hierarchyPage(id: string, kinds: readonly string[], after: string
   // development deployment: production logs hold other sites' data and get the fixed categories alone.
   const log = (level: 'error' | 'warn', outcome: string, errors: unknown, status?: number) =>
     console[level]('cutrecall graph hierarchy', JSON.stringify({
-      outcome, operation: 'cutrecall_relatedDeliveries', kinds, paged: after !== null, ...(status === undefined ? {} : { status }),
+      outcome, operation: 'cutrecall_relatedDeliveries', paged: after !== null, ...(status === undefined ? {} : { status }),
       errorCount: Array.isArray(errors) ? errors.length : 0, errors: summarizeGraphErrors(errors, developmentDeployment()),
     }));
   if (!res.ok) {
@@ -279,6 +284,56 @@ async function hierarchyPage(id: string, kinds: readonly string[], after: string
   return { edges: h.edges, pageInfo: h.pageInfo, errors: Array.isArray(raw.errors) ? raw.errors : [] };
 }
 
+type Relation = 'PARENT' | 'CHILD' | 'LINKED' | 'BLOCKS' | 'BLOCKED_BY';
+type LinkedIssue = { key?: string };
+type IssueRelations = { fields?: {
+  parent?: LinkedIssue | null;
+  subtasks?: LinkedIssue[];
+  issuelinks?: { type?: { name?: string; outward?: string }; outwardIssue?: LinkedIssue; inwardIssue?: LinkedIssue }[];
+} };
+
+/**
+ * How Jira relates each of these work items to the root, read as the same user. A key with no entry is unconfirmed:
+ * the link may have just been removed, or this viewer may not see it. Throws when Jira does not answer, because
+ * guessing would let a blocker or a parent into the campaign.
+ */
+async function relationsOf(ari: string, keys: readonly string[]): Promise<Map<string, Set<Relation>>> {
+  const id = /:issue\/(\d+)$/.exec(ari)?.[1];
+  if (!id) throw new GraphUnavailableError('The campaign work item ID is not usable');
+  const read = async <T>(request: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>): Promise<T> => {
+    let status: number | undefined;
+    try {
+      const res = await request();
+      status = res.status;
+      const body = res.ok ? await res.json() : null;
+      if (body && typeof body === 'object') return body as T;
+    } catch { /* reported below in fixed words */ }
+    console.error('cutrecall graph relations', JSON.stringify({ outcome: 'jira read failed', ...(status === undefined ? {} : { status }) }));
+    throw new GraphUnavailableError(`Jira could not confirm how the related work items are connected${status === undefined || status < 400 ? '' : ` (HTTP ${status})`}`, status !== undefined && status >= 400 ? status : undefined);
+  };
+  const found = new Map<string, Set<Relation>>();
+  const add = (issue: LinkedIssue | null | undefined, relation: Relation) => {
+    if (issue?.key) found.set(issue.key, (found.get(issue.key) ?? new Set<Relation>()).add(relation));
+  };
+  const { fields } = await read<IssueRelations>(() => api.asUser().requestJira(route`/rest/api/3/issue/${id}?fields=parent,subtasks,issuelinks`));
+  add(fields?.parent, 'PARENT');
+  for (const child of fields?.subtasks ?? []) add(child, 'CHILD');
+  for (const link of fields?.issuelinks ?? []) {
+    const blocks = /^blocks$/i.test(link.type?.name ?? '') || /^blocks$/i.test(link.type?.outward ?? '');
+    add(link.outwardIssue, blocks ? 'BLOCKS' : 'LINKED');
+    add(link.inwardIssue, blocks ? 'BLOCKED_BY' : 'LINKED');
+  }
+  // Children of an epic are not in `subtasks`. Ask only when something is still unexplained; one page is enough,
+  // since the graph read is itself capped at 100 items and anything left over stays unconfirmed.
+  if (keys.some((k) => !found.has(k))) {
+    const page = await read<{ issues?: LinkedIssue[] }>(() => api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jql: `parent = ${id}`, fields: ['key', 'parent'], maxResults: 100 }),
+    }));
+    for (const child of page.issues ?? []) add(child, 'CHILD');
+  }
+  return found;
+}
+
 export const forgeGraph: GraphPort = {
   async echo() {
     const res = await api.asUser().requestTeamworkGraph(`query cutrecall_echo { echo(myString: "cutrecall") }`);
@@ -294,7 +349,7 @@ export const forgeGraph: GraphPort = {
     let pages = 0;
     // Bound the invocation. Never use a partial response as evidence that an issue disappeared.
     for (;;) {
-      const page = await hierarchyPage(ari, kinds, after);
+      const page = await hierarchyPage(ari, after);
       pages++;
       if (page.errors.length) errors.push('Some graph fields could not be read.');
       for (const edge of page.edges) {
@@ -326,6 +381,15 @@ export const forgeGraph: GraphPort = {
       cursors.add(cursor);
       after = cursor;
     }
-    return { items: [...items.values()], raw: { pages }, pages, errors: [...new Set(errors)], truncated: errors.length > 0 };
+    const wanted: typeof items = new Map();
+    if (items.size) {
+      const relations = await relationsOf(ari, [...items.keys()]);
+      for (const [key, item] of items) {
+        const known = relations.get(key);
+        if (!known) errors.push('A related work item could not be confirmed in Jira.');
+        else if (kinds.some((k) => known.has(k as Relation))) wanted.set(key, item);
+      }
+    }
+    return { items: [...wanted.values()], raw: { pages }, pages, errors: [...new Set(errors)], truncated: errors.length > 0 };
   },
 };

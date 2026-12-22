@@ -446,7 +446,7 @@ async function inspectGraph(d: Deps, ctx: Ctx, root: string, target?: CheckTarge
   const at = ctx.now();
   const reference = digestOf([ctx.accountId, decisionDigest, at]).slice(0, 12).toUpperCase();
   const run: GraphRun = {
-    at, reference, decisionDigest, query: 'jiraWorkItemHierarchy(kinds: [LINKED, CHILD])', campaignIssue: root,
+    at, reference, decisionDigest, query: 'jiraWorkItemHierarchy, linked and child items confirmed in Jira', campaignIssue: root,
     ari, accountId: ctx.accountId, returnedKeys, delta, errors: res.errors, truncated: partial,
     pages: res.pages ?? 1, revision: s.revision, source: 'teamwork-graph', comparison,
   };

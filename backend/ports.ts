@@ -49,7 +49,7 @@ export interface JiraComment {
 export interface GraphPort {
   /** Echo query proving the Teamwork Graph endpoint answers for this user. */
   echo(): Promise<{ ok: boolean; raw: unknown }>;
-  /** Curated jiraWorkItemHierarchy for one work item ARI. Throws GraphUnavailableError when the graph gave no answer. */
+  /** Work items the graph relates to one work item ARI, narrowed to `kinds` with Jira. Throws GraphUnavailableError when either gave no answer. */
   hierarchy(ari: string, kinds: readonly string[]): Promise<GraphAnswer>;
 }
 

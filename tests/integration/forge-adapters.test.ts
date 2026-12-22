@@ -105,17 +105,23 @@ describe('forgeJira', () => {
   });
 });
 
+const ROOT = 'ari:cloud:jira:c:issue/1';
+/** Jira's answer about the root: every named key is joined by a "Relates" link. */
+const relates = (...keys: string[]) => ({ status: 200, body: { fields: { issuelinks: keys.map((key) => ({ type: { name: 'Relates', outward: 'relates to' }, outwardIssue: { key } })) } } });
+const twg = () => calls.filter((c) => c.kind === 'twg');
+
 describe('forgeGraph', () => {
   it('runs the curated jiraWorkItemHierarchy query as the user and keeps only work items', async () => {
-    responder = () => ({
+    responder = (c) => c.kind === 'jira' ? relates('LIV-5') : ({
       status: 200,
       body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', status: { name: 'To Do', statusCategory: { key: 'new' } } } }, { node: { __typename: 'Other' } }, { node: null }] } } },
     });
     const out = await forgeGraph.hierarchy('ari:cloud:jira:c:issue/1', ['LINKED', 'CHILD']);
     expect(out.items).toEqual([{ ari: 'ari:cloud:jira:c:issue/5', key: 'LIV-5', status: 'To Do', statusCategory: 'new' }]);
     expect(calls[0]!.op).toBe('cutrecall_relatedDeliveries');
-    expect(calls[0]!.variables).toEqual({ id: 'ari:cloud:jira:c:issue/1', kinds: ['LINKED', 'CHILD'], after: null });
-    expect(calls[0]!.query).toContain('jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: 25, after: $after)');
+    expect(calls[0]!.variables).toEqual({ id: ROOT });
+    expect(calls[0]!.query).toContain('jiraWorkItemHierarchy(id: $id, first: 25, after: $after)');
+    expect(calls[0]!.query).not.toMatch(/kinds/i); // the live graph refuses the filter in every form
     expect(calls[0]!.query).toContain('statusCategory { key }');
     expect(calls[0]!.query).not.toMatch(/cypherQuery|summary/);
     expect(out.truncated).toBe(true); // hidden or malformed edges cannot establish removal
@@ -123,23 +129,24 @@ describe('forgeGraph', () => {
 
   it('a GraphQL response without data is unavailable, never an empty result', async () => {
     responder = () => ({ status: 200, body: { data: null, errors: [{ message: 'User is not permitted to query this organization' }] } });
-    await expect(forgeGraph.hierarchy('ari:x', ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('not permitted') });
+    await expect(forgeGraph.hierarchy(ROOT, ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('not permitted') });
   });
 
   it('an HTTP failure is unavailable and keeps the status', async () => {
     responder = () => ({ status: 503, body: { message: 'busy' } });
-    await expect(forgeGraph.hierarchy('ari:x', ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+    await expect(forgeGraph.hierarchy(ROOT, ['LINKED'])).rejects.toMatchObject({ code: 'unavailable', status: 503 });
   });
 
   it('a real empty hierarchy is empty, and a further page is reported as truncated', async () => {
     responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [], pageInfo: { hasNextPage: false } } } } });
-    expect(await forgeGraph.hierarchy('ari:x', ['LINKED'])).toMatchObject({ items: [], truncated: false });
-    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'a', key: 'LIV-9' } }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } } } });
-    expect(await forgeGraph.hierarchy('ari:x', ['LINKED'])).toMatchObject({ items: [{ key: 'LIV-9' }], truncated: true });
+    expect(await forgeGraph.hierarchy(ROOT, ['LINKED'])).toMatchObject({ items: [], truncated: false });
+    responder = (c) => c.kind === 'jira' ? relates('LIV-9') : ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'a', key: 'LIV-9' } }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } } } });
+    expect(await forgeGraph.hierarchy(ROOT, ['LINKED'])).toMatchObject({ items: [{ key: 'LIV-9' }], truncated: true });
   });
 
   it('reads the next cursor and deduplicates a repeated work item', async () => {
     responder = c => {
+      if (c.kind === 'jira') return relates('LIV-1', 'LIV-2');
       const second = (c.variables as { after: string }).after === 'p2';
       const edges = (second ? ['1', '2'] : ['1']).map(id => ({ node: {
         __typename: 'JiraWorkItem', id: 'ari:' + id, key: 'LIV-' + id,
@@ -148,8 +155,9 @@ describe('forgeGraph', () => {
       return { status: 200, body: { data: { jiraWorkItemHierarchy: { edges,
         pageInfo: { hasNextPage: !second, endCursor: second ? null : 'p2' } } } } };
     };
-    const answer = await forgeGraph.hierarchy('ari:x', ['LINKED']);
-    expect(calls).toHaveLength(2);
+    const answer = await forgeGraph.hierarchy(ROOT, ['LINKED']);
+    expect(twg().map((c) => c.variables)).toEqual([{ id: ROOT }, { id: ROOT, after: 'p2' }]);
+    expect(calls.filter((c) => c.kind === 'jira')).toHaveLength(1);
     expect(answer.pages).toBe(2);
     expect(answer.items.map(x => x.key)).toEqual(['LIV-1', 'LIV-2']);
     expect(answer.items[1]?.statusCategory).toBe('done');
@@ -159,9 +167,9 @@ describe('forgeGraph', () => {
   it('stops at four pages and treats a missing edges array as an outage', async () => {
     responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [],
       pageInfo: { hasNextPage: true, endCursor: String(calls.length) } } } } });
-    expect(await forgeGraph.hierarchy('ari:x', ['CHILD'])).toMatchObject({ pages: 4, truncated: true });
+    expect(await forgeGraph.hierarchy(ROOT, ['CHILD'])).toMatchObject({ pages: 4, truncated: true });
     responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false } } } } });
-    await expect(forgeGraph.hierarchy('ari:x', ['CHILD'])).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(forgeGraph.hierarchy(ROOT, ['CHILD'])).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('echo succeeds only on the exact echoed string', async () => {
@@ -194,7 +202,7 @@ describe('forgeGraph diagnostics', () => {
       const { error, lines, entry } = await failure();
       expect(error.message).toBe('Teamwork Graph returned no hierarchy (no data; 1 error, first ValidationError)');
       expect(entry).toEqual({
-        outcome: 'no data', operation: 'cutrecall_relatedDeliveries', kinds: ['LINKED', 'CHILD'], paged: false, errorCount: 1,
+        outcome: 'no data', operation: 'cutrecall_relatedDeliveries', paged: false, errorCount: 1,
         errors: [{ classification: 'ValidationError', path: 'jiraWorkItemHierarchy.edges.0.node.?', messageLength: PRIVATE.length }],
       });
       for (const word of ['Priya', 'Raman', 'livery', 'SECRET-42', 'embargo', SITE, '10001']) expect(`${error.message}\n${lines.join('\n')}`).not.toContain(word);
@@ -278,6 +286,91 @@ describe('forgeGraph diagnostics', () => {
   });
 });
 
+describe('forgeGraph relationships (the graph is asked without kinds, Jira says which is which)', () => {
+  const node = (key: string) => ({ node: { __typename: 'JiraWorkItem', id: `ari:cloud:jira:c:issue/${key.slice(4)}`, key, status: { name: 'Open', statusCategory: { key: 'new' } } } });
+  const graphOf = (...keys: string[]) => ({ status: 200, body: { data: { jiraWorkItemHierarchy: { edges: keys.map(node), pageInfo: { hasNextPage: false } } } } });
+  const link = (name: string, outward: string, side: 'outwardIssue' | 'inwardIssue', key: string) => ({ type: { name, outward }, [side]: { key } });
+  const jira = (fields: object, children: string[] = []) => (c: (typeof calls)[number]) =>
+    c.path === '/rest/api/3/search/jql' ? { status: 200, body: { issues: children.map((key) => ({ key })) } } : { status: 200, body: { fields } };
+  const keys = async () => { const a = await forgeGraph.hierarchy(ROOT, ['LINKED', 'CHILD']); return { keys: a.items.map((i) => i.key), truncated: a.truncated, errors: a.errors }; };
+  const complete = { truncated: false, errors: [] };
+
+  it('keeps links in both directions, sub-tasks and epic children, and leaves out the parent and blockers', async () => {
+    const answer = jira({
+      parent: { key: 'LIV-10' }, subtasks: [{ key: 'LIV-11' }],
+      issuelinks: [link('Relates', 'relates to', 'outwardIssue', 'LIV-12'), link('Cloners', 'clones', 'inwardIssue', 'LIV-13'),
+        link('Blocks', 'blocks', 'outwardIssue', 'LIV-14'), link('Dependency', 'blocks', 'inwardIssue', 'LIV-15')],
+    }, ['LIV-16']);
+    responder = (c) => (c.kind === 'jira' ? answer(c) : graphOf('LIV-10', 'LIV-11', 'LIV-12', 'LIV-13', 'LIV-14', 'LIV-15', 'LIV-16'));
+    expect(await keys()).toEqual({ keys: ['LIV-11', 'LIV-12', 'LIV-13', 'LIV-16'], ...complete });
+    const sent = calls.filter((c) => c.kind === 'jira');
+    expect(sent.map((c) => c.path)).toEqual(['/rest/api/3/issue/1?fields=parent,subtasks,issuelinks', '/rest/api/3/search/jql']);
+    expect(JSON.parse(sent[1]!.init!.body!)).toEqual({ jql: 'parent = 1', fields: ['key', 'parent'], maxResults: 100 });
+  });
+
+  it('keeps an item that both blocks and relates, and searches for children only when something is unexplained', async () => {
+    const answer = jira({ issuelinks: [link('Blocks', 'blocks', 'outwardIssue', 'LIV-3'), link('Relates', 'relates to', 'inwardIssue', 'LIV-3')] });
+    responder = (c) => (c.kind === 'jira' ? answer(c) : graphOf('LIV-3'));
+    expect(await keys()).toEqual({ keys: ['LIV-3'], ...complete });
+    expect(calls.filter((c) => c.path?.includes('search'))).toEqual([]);
+  });
+
+  it('a graph item Jira does not confirm is left out and makes the read partial', async () => {
+    const answer = jira({ issuelinks: [link('Relates', 'relates to', 'outwardIssue', 'LIV-3')] });
+    responder = (c) => (c.kind === 'jira' ? answer(c) : graphOf('LIV-3', 'LIV-99'));
+    const out = await keys();
+    expect(out).toEqual({ keys: ['LIV-3'], truncated: true, errors: ['A related work item could not be confirmed in Jira.'] });
+  });
+
+  it('a link Jira has but the graph does not is not invented', async () => {
+    responder = (c) => (c.kind === 'jira' ? relates('LIV-3', 'LIV-4') : graphOf('LIV-3'));
+    expect(await keys()).toEqual({ keys: ['LIV-3'], ...complete });
+  });
+
+  it('an empty graph answer needs no Jira read', async () => {
+    responder = () => graphOf();
+    expect(await keys()).toEqual({ keys: [], ...complete });
+    expect(calls.map((c) => c.kind)).toEqual(['twg']);
+  });
+
+  it('confirms items from every page with one relationship read, and a partial fourth page stays partial', async () => {
+    let n = 0;
+    responder = (c) => {
+      if (c.kind === 'jira') return relates('LIV-1', 'LIV-2', 'LIV-3', 'LIV-4');
+      n++;
+      return { status: 200, body: { data: { jiraWorkItemHierarchy: { edges: [node(`LIV-${n}`)], pageInfo: { hasNextPage: true, endCursor: `p${n}` } } } } };
+    };
+    expect(await keys()).toEqual({ keys: ['LIV-1', 'LIV-2', 'LIV-3', 'LIV-4'], truncated: true, errors: ['Pagination was incomplete.'] });
+    expect(calls.map((c) => c.kind)).toEqual(['twg', 'twg', 'twg', 'twg', 'jira']);
+  });
+
+  it('a refused, failed or unreadable Jira read is unavailable in fixed words, never an unsorted list', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const secret = 'Priya cannot see SECRET-42';
+    const cases: [() => { status: number; body: unknown }, object][] = [
+      [() => ({ status: 403, body: { message: secret } }), { status: 403, message: 'Jira could not confirm how the related work items are connected (HTTP 403)' }],
+      [() => ({ status: 503, body: { message: secret } }), { status: 503, message: 'Jira could not confirm how the related work items are connected (HTTP 503)' }],
+      [() => ({ status: 200, body: null }), { message: 'Jira could not confirm how the related work items are connected' }],
+      [() => { throw new Error(secret); }, { message: 'Jira could not confirm how the related work items are connected' }],
+    ];
+    for (const [answer, expected] of cases) {
+      responder = (c) => (c.kind === 'jira' ? answer() : graphOf('LIV-3'));
+      await expect(keys()).rejects.toMatchObject({ code: 'unavailable', ...expected });
+      // The same holds when the first read works and the search for children fails.
+      responder = (c) => (c.path?.includes('search') ? answer() : c.kind === 'jira' ? { status: 200, body: { fields: {} } } : graphOf('LIV-3'));
+      await expect(keys()).rejects.toMatchObject({ code: 'unavailable', ...expected });
+    }
+    expect(logged.mock.calls.join('\n')).not.toMatch(/Priya|SECRET-42|LIV-3/);
+    logged.mockRestore();
+  });
+
+  it('refuses a root without a numeric issue ID before asking Jira', async () => {
+    responder = () => graphOf('LIV-3');
+    await expect(forgeGraph.hierarchy('ari:cloud:jira:c:issue/1 OR project = X', ['LINKED'])).rejects.toMatchObject({ code: 'unavailable' });
+    expect(calls.filter((c) => c.kind === 'jira')).toEqual([]);
+  });
+});
+
 describe('Forge entry points with simulated platform transport', () => {
   it('gets a new graph answer from the GET action and refuses to use a reference from another user', async () => {
     const { racing } = await import('../../packages/engine/test/helpers.ts');
@@ -287,7 +380,7 @@ describe('Forge entry points with simulated platform transport', () => {
       context: { cloudId: 'cloud-1' } }, { principal: { accountId: 'acc-1' }, installContext: 'site' }) as
         Promise<{ ok: boolean; data: { revision: number; digest: string; reference: string } }>;
     let done = true;
-    responder = c => c.kind === 'jira'
+    responder = c => c.path?.includes('issuelinks') ? relates('LIV-5') : c.kind === 'jira'
       ? { status: 200, body: { id: '1001', key: c.path?.includes('LIV-5') ? 'LIV-5' : 'LIV-1', fields: {} } }
       : { status: 200, body: { data: { jiraWorkItemHierarchy: {
         edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:cloud-1:issue/1005', key: 'LIV-5',
@@ -327,7 +420,7 @@ describe('Reviewed graph saves through the Forge resolver', () => {
       resolver({ call: { functionKey, payload }, context: { cloudId: 'cloud-1' } },
         { principal: { accountId }, installContext: 'site' }) as Promise<{ ok: boolean; data: any; error?: string }>;
     const graph = { linked: true, partial: false, done: true };
-    responder = c => c.kind === 'jira'
+    responder = c => c.path?.includes('issuelinks') ? relates('LIV-5') : c.kind === 'jira'
       ? { status: 200, body: { id: c.path?.includes('LIV-5') ? '1005' : '1001', key: c.path?.includes('LIV-5') ? 'LIV-5' : 'LIV-1', fields: {} } }
       : { status: 200, body: { data: { jiraWorkItemHierarchy: {
         edges: graph.linked ? [{ node: { __typename: 'JiraWorkItem', id: 'ari:cloud:jira:cloud-1:issue/1005', key: 'LIV-5',
@@ -433,11 +526,11 @@ describe('Campaign and viewer isolation', () => {
 
 it('treats contradictory work item identities and missing status categories as incomplete', async () => {
   for (const rows of [[['LIV-1','1','done'], ['LIV-2','1','done']], [['LIV-3','3',null]]]) {
-    responder = () => ({ status: 200, body: { data: { jiraWorkItemHierarchy: {
+    responder = (c) => c.kind === 'jira' ? relates('LIV-1', 'LIV-2', 'LIV-3') : ({ status: 200, body: { data: { jiraWorkItemHierarchy: {
       edges: rows.map(([key, id, category]) => ({ node: { __typename: 'JiraWorkItem', id, key,
         status: { name: 'Closed', statusCategory: category ? { key: category } : null } } })),
       pageInfo: { hasNextPage: false },
     } } } });
-    expect((await forgeGraph.hierarchy('ari:x', ['LINKED'])).truncated).toBe(true);
+    expect((await forgeGraph.hierarchy(ROOT, ['LINKED'])).truncated).toBe(true);
   }
 });
