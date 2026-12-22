@@ -10,7 +10,7 @@ function AskRovo({ reference }: { reference: string }) {
   const [busy, setBusy] = useState(false);
   // When chat cannot open, the question is shown open so it can be copied into Rovo by hand.
   const [manual, setManual] = useState(false);
-  const prompt = `Recheck CutRecall handoff ${reference} with Check handoff. What has changed? Which completed work still has a problem? Cite source and output frames, the old plan's misses, effort and the next owner.`;
+  const prompt = `Recheck CutRecall handoff ${reference} with Check handoff. First, what changed since my last read, including any Jira status? Then, as it stands now: which completed work still has a problem? Cite source and output frames, the old plan's misses, effort and the next owner.`;
   const open = async () => {
     setBusy(true);
     setManual(false);
