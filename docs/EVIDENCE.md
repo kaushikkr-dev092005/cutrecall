@@ -4,20 +4,21 @@ The [current build status](../BUILD_STATUS.md) records the combined branch tests
 
 ## Live observations, 22 December 2026
 
-These results come from commit `09d79c7`: the `feature/graph-rovo-handoff` build plus the graph fix. **The rest of this branch has not run on a site.** Deployments, versions and logs were read with the Forge CLI. Screen results were reported by the tester from the app, Jira and Rovo, using synthetic items. No recording is kept in this repository. Times are UTC.
+These results come from two builds of the `feature/graph-rovo-handoff` line. Version 2.1.0 is commit `09d79c7`, with the graph fix. Version 2.2.0 is commit `34ebc77`, which adds the Rovo recheck fix. **The other hardening changes on this branch have not run on a site.** Deployments, versions and logs were read with the Forge CLI. Screen results were reported by the tester from the app, Jira and Rovo, using synthetic items. No recording is kept in this repository. Times are UTC.
 
 | What | Where | Result |
 |---|---|---|
-| Deployment | Forge CLI | Production 2.0.0 at 08:28 and 2.1.0 at 09:56, installed on one Forge demo site. Development 4.5.0 at 09:42, installed on one test site. |
+| Deployment | Forge CLI | Production 2.0.0 at 08:28, 2.1.0 at 09:56 and 2.2.0 at 10:26, installed on one Forge demo site. Development 4.5.0 at 09:42, installed on one test site. |
 | Graph read with a `kinds` filter | Development 4.1.0 and 4.3.0 logs | Refused with `OperationNotSupported` in all five filtered forms tried. The same request without the filter was answered. The app now omits it and uses Jira to tell links and children from parents and blockers. |
 | Linked work read | Development 4.5.0 | One page. The related item appeared with its Jira status, matching Jira, and no partial warning. A sub-task appeared as unmapped. |
 | Item blocked by the campaign item | Development 4.5.0 | Not shown, as intended. The test does not tell whether the app left it out or the graph had not indexed it. |
 | Reopening a completed item | Development 4.5.0 | Done to To Do in Jira. After a new read the completion warning cleared and the footage stayed on Hold. |
 | Linked work read | Production 2.1.0 | One page, one item, In Progress and Hold. |
-| Rovo recheck from an earlier reference | Production 2.1.0 | Rovo answered with the new Jira status, the unchanged Hold, 4 and 5 deliveries, 2 and 3 holds, effort 3 and 5, and a simulated replacement. **Its account of what had changed was wrong**: it called an existing link new, presented the saved-plan gap as a change and did not mention the status change. This is not counted as a pass. |
+| Rovo recheck, before the fix | Production 2.1.0 | Rovo answered with the new Jira status, the unchanged Hold, 4 and 5 deliveries, 2 and 3 holds, effort 3 and 5, and a simulated replacement. **Its account of what had changed was wrong**: it called an existing link new, presented the saved-plan gap as a change and did not mention the status change. This is not counted as a pass. |
+| Rovo recheck, after the fix | Production 2.2.0 | **Passed for one change.** Linked work was read at 10:29:21 with the item In Progress. The item was moved to Done in Jira, and Rovo was asked at 10:29:42 with the same reference and no new read. It reported the move from In Progress to Done, the delivery still on Hold with 12 restricted frames, no linked item added or removed, and totals still at 5 deliveries, 3 holds and 5 effort units. It gave the source and output frames, the rule and the owner, and described the repairs separately as a simulation that needs human approval. |
 | Rovo on the development site | Development 4.5.0 | Jira reported Rovo as disabled, and the app said so. |
 
-The recheck fault was in the data the app sent. This branch fixes it in `ba01f95` and `34ebc77`, with simulated tests in `tests/integration/handoff.test.ts`. **The fix is not deployed and no Rovo reply has been seen with it.**
+The recheck fault was in the data the app sent. It was fixed in `ba01f95` and `34ebc77` and deployed as 2.2.0. The live pass is one case: one status change on one linked item, with both reads complete and on one page. An added or removed link, a changed hold, an unchanged recheck and an incomplete read are covered only by simulated tests in `tests/integration/handoff.test.ts`. Rovo words its own answers, so another reply may differ.
 
 Not observed on a site: more than one page of linked work, refused or withdrawn access, children of an epic, applying a graph preview, creating Jira work, the release gate on a transition, the Release clearance field, the issue panel, and installing from the sharing link.
 
@@ -198,7 +199,7 @@ The adapter tests in `tests/integration/forge-adapters.test.ts` mock `@forge/api
 - Jira REST calls in `backend/forge.ts` (project search, create metadata, create, link, JQL search via `/rest/api/3/search/jql`).
 - Teamwork Graph paging beyond one page, and refused access, on a live site.
 - `kvs.set` with `keyPolicy: 'FAIL_IF_EXISTS'` error shape on conflict.
-- The other five Rovo actions, and the recheck summary after the fix.
+- The other five Rovo actions, and recheck cases other than a single status change.
 - `jira:workflowValidator` lambda arguments (`issue.key`) and the refusal message display on a real transition, in a team-managed space.
 - Release clearance field discovery (`schema.custom` ending in `release-clearance`) and `POST /rest/api/3/app/field/value` as the app.
 - Rovo action context shape for the user's accountId (`principal.accountId` or `accountId`) and the viewed work item key.

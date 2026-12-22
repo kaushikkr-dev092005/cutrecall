@@ -5,7 +5,7 @@
 **Name:** CutRecall
 **Tagline:** Jira says the teaser is done. CutRecall shows the twelve frames that still cannot ship.
 **Category:** Apps for Specialized Industries
-**Bonus categories:** Best Teamwork Graph Integration (the live before and after was seen on 22 December; claim it once the capture is recorded). Best Rovo Agent (claim only after the recheck fix is deployed and a correct reply is recorded).
+**Bonus categories:** Best Teamwork Graph Integration (the live before and after was seen on 22 December; claim it once the capture is recorded). Best Rovo Agent (a correct live reply was seen on 22 December for one status change; claim it once that reply is recorded).
 **Installation link:** `<installation link from the developer console>`
 **Video:** `<public YouTube link, under 5 minutes>`
 **Repository:** `<repository link>`
@@ -24,7 +24,7 @@ Post-production teams cut one shoot into many versions: a launch film, social cu
 - Uses Jira as the operational home. The first part has run on live Jira sites with synthetic items. The others are contract-tested against simulated responses unless noted (see docs/EVIDENCE.md):
   - A Teamwork Graph read of the work items linked to the campaign. Live, a linked teaser joined the analysis, and reopening it in Jira cleared the completion warning while its frames stayed on hold.
   - Creation of confirmed recall, repair, export and review work, once, even across retries. The tests simulate double clicks, concurrent commits and a timeout after a successful create.
-  - A Rovo coordinator that rechecks linked deliveries from a reference and explains the frames the original repair missed. It has answered on a live site; a fix to how it reports changes is tested but not yet deployed. A separate action drafts restrictions for producer review.
+  - A Rovo coordinator that rechecks linked deliveries from a reference and explains the frames the original repair missed. On a live site, after an item was moved to Done in Jira, it reported the move and that the delivery was still on hold with 12 restricted frames. That is one observed case. A separate action drafts restrictions for producer review.
   - An optional validator that refuses a configured Jira transition while a mapped delivery still needs work.
 
 ## How we built it
@@ -49,4 +49,4 @@ Run the independent editor study with permission-cleared footage; until then the
 
 ## Honest limits
 
-Live verification is partial. Deployment, one page of linked work and one Rovo recheck were observed with synthetic items. Jira work creation, a refused workflow transition, the Release clearance field, larger graphs, refused access and the external install link are not. The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.
+Live verification is partial. Deployment, one page of linked work and one correct Rovo recheck of a status change were observed with synthetic items. Jira work creation, a refused workflow transition, the Release clearance field, the other Rovo actions, larger graphs, refused access and the external install link are not. The validator applies only to configured Jira transitions. CutRecall never controls an external video outlet. Pixel verification requires a local media report. Inside Forge, render identity is checked by hash. A shifted crop can defeat perceptual search. Sample data is synthetic.

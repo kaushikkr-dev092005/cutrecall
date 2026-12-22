@@ -100,7 +100,7 @@ npx forge lint             # needs forge login
 
 - Pixel-level verification needs a locally generated media report (FFmpeg on the operator's machine). Inside Forge, a render is verified by hash binding to its manifest, labeled as such.
 - Perceptual search found the tested centered crops but missed a vertical cut shifted 20% off center. Treat matches as leads and require evidence for clearance.
-- Live coverage is narrow. One page of linked work, a status change and one Rovo recheck have been seen on real sites. Work creation, the release gate, the Release clearance field, larger graphs and refused access are contract-tested with fakes only. See [the live observations](docs/EVIDENCE.md#live-observations-22-december-2026).
+- Live coverage is narrow. One page of linked work, a reopened item and one correct Rovo recheck of a status change have been seen on real sites. Work creation, the release gate, the Release clearance field, larger graphs and refused access are contract-tested with fakes only. See [the live observations](docs/EVIDENCE.md#live-observations-22-december-2026).
 - The samples are synthetic and no independent editor has labeled a production edit. Nothing here measures time saved or accuracy on real footage.
 - Confluence policy evidence is built but switched off: the manifest does not request the Confluence scope, and it has not run on a site. See [the setup note](docs/CONFLUENCE_POLICY.md).
 - The optional Jira validator blocks configured transitions for mapped deliveries. CutRecall never publishes, deletes, mutes or takes down content.

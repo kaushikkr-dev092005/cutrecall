@@ -1,6 +1,6 @@
 # Demo script (target 3:40, hard cap 5:00)
 
-**Recommended for this branch** — [Record the two-minute Jira and Rovo test](LIVE_HANDOFF.md). The longer walkthrough below covers additional features. Reading linked work has run on live sites. The Rovo reply needs a build that contains `34ebc77`, and the Jira work creation segment has not been run on a site. Record a live segment only if it behaves as written, and omit it otherwise.
+**Recommended for this branch** — [Record the two-minute Jira and Rovo test](LIVE_HANDOFF.md). The longer walkthrough below covers additional features. Reading linked work has run on live sites. The Rovo recheck has answered correctly once on production, for a single status change, and needs a build that contains `34ebc77`. The Jira work creation segment has not been run on a site. Record a live segment only if it behaves as written, and omit it otherwise.
 
 For a local recording, run `npm run demo` and open [the workbench](http://localhost:4173). Start in the project library. Use the manual link fallback for the teaser, label it as local and omit the Jira writes and Rovo segments. Use the live script below only after checking the installed build. Keep the one-frame interaction and the stale-file rejection uncut. Show sample media as sample media and say the data is synthetic. Do not state or imply time saved: no editor study has been run. Do not show tokens, real project names or private messages.
 
